@@ -1,0 +1,5 @@
+minimumSupportedBuild: 744825
+version: "0.5.1"
+APIVersion: 2
+forbiddenDlcIds:
+- EXPANSION1_ID
