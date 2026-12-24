@@ -1,0 +1,84 @@
+#if DEV
+using System.Collections.Generic;
+using Intercolonial.Core;
+
+namespace Intercolonial.Dev
+{
+    /// <summary>Segundo jogador simulado: usa a mesma Session de verdade, só o transporte é local.</summary>
+    static class Bot
+    {
+        public const ulong Id = 2;
+        public static Session S;
+        public static Trading T; public static readonly Shop Goods = new Shop();
+        static ulong colony;
+        /// <summary>Saves em grupo do simulador. Ficam num arquivo, para valer depois de reabrir o jogo.</summary>
+        public static List<ulong> Points = new List<ulong>();
+
+        static readonly Dictionary<ulong, byte[]> books = new Dictionary<ulong, byte[]>();
+        public static void Save(ulong p) { Points.Add(p); books[p] = T.Save(); }
+
+        /// <summary>Doca de mentira: um dicionário.</summary>
+        public sealed class Shop : IStock
+        {
+            public Dictionary<string, float> Have = new Dictionary<string, float>();
+            public double TravelTime => 600;
+            public float Count(string t) => Have.TryGetValue(t, out var v) ? v : 0;
+            public List<Good> Shelf() { var l = new List<Good>(); foreach (var h in Have) if (h.Value > 0) l.Add(new Good { Tag = h.Key, Amount = h.Value }); return l; }
+            public bool Tradable(string t) => Buildings.DockStock.Instance.Tradable(t);
+            public List<Good> Take(List<Good> w)
+            {
+                if (w.Exists(g => Count(g.Tag) < g.Amount)) return null;
+                return w.ConvertAll(g => { Have[g.Tag] -= g.Amount; return new Good { Tag = g.Tag, Amount = g.Amount, Temp = 280, Rot = 1000, Germ = "FoodPoisoning", Germs = 500 }; });
+            }
+            public void Put(List<Good> l) { foreach (var g in l) Have[g.Tag] = Count(g.Tag) + g.Amount; }
+        }
+
+        public static bool Playing, Hold, Mute;
+        public static double Time = -1, Max = 9;
+        static double last;
+        static readonly Queue<byte[]> toBot = new Queue<byte[]>(), toGame = new Queue<byte[]>();
+
+        sealed class Port : ITransport
+        {
+            public ulong LocalId => Id;
+            public void Send(ulong peer, byte[] d) => toGame.Enqueue(d);
+        }
+
+        public static void Start(bool host)
+        {
+            toBot.Clear(); toGame.Clear(); Playing = Hold = false; Time = -1; Max = 9;
+            S = new Session(new Port(), "Marina", Mod.Room.Session.Compat); S.SetFace(4);
+            if (colony == 0) colony = Match.NewId();
+            T = new Trading(colony, Goods, S.SendTrade, Match.NewId);
+            if (Points.Count > 0 && books.TryGetValue(Points[Points.Count - 1], out var book)) T.Load(book);
+            S.SaveWanted += (p, auto) => Save(p);
+            S.TradeReceived += (from, d) => T.Receive(from, S.Players.Find(p => p.Id == from)?.Colony ?? "", d);
+
+            if (host) { S.Host(); Mod.Room.DevJoin(Id); } else S.Join(Mod.Room.LocalId);
+        }
+
+        public static void Stop() { S = null; Mod.Room.Session.PeerLeft(Id); }
+
+        public static bool Take(ulong peer, byte[] d) { if (peer != Id) return false; toBot.Enqueue(d); return true; }
+
+        public static void Tick(double now)
+        {
+            if (S == null) return;
+            if (Mute) { toBot.Clear(); last = now; return; }
+            // Joga sozinho: o tempo dele anda como o de um PC comum, com o limite de velocidade escolhido no teste.
+            bool stop = S.ClockPaused || S.Waiting == Wait.Menu || S.Waiting == Wait.Entering;
+            if (!S.ClockKnown || !Playing) Time = -1;
+            else if (Time < 0) Time = S.GroupTime;
+            else if (!stop) Time += (now - last) * System.Math.Min(Max, (S.ClockSpeed + 1) * S.Pace(Time));
+            S.SetPoints(Points);
+            T.Travel(stop || Time < 0 ? 0 : (now - last) * (S.ClockSpeed + 1));
+            T.Pump(now, S.Players.FindAll(p => p.Id != Id && p.Place == Place.Colony).ConvertAll(p => p.Id), S.Players.Exists(p => p.Id == Id && p.Online));
+            last = now;
+            S.SetLocalClock(Hold, Time);
+            S.Tick(now);
+            while (toBot.Count > 0) S.Receive(Mod.Room.LocalId, toBot.Dequeue());
+            while (toGame.Count > 0) Mod.Room.Session.Receive(Id, toGame.Dequeue());
+        }
+    }
+}
+#endif
