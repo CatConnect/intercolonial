@@ -1,0 +1,11 @@
+name: Ideia
+description: Sugestão para o mod
+labels: [enhancement]
+body:
+  - type: textarea
+    id: ideia
+    attributes:
+      label: Qual é a ideia?
+      description: Conte também em que momento da partida ela faria diferença.
+    validations:
+      required: true

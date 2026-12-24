@@ -1,0 +1,38 @@
+name: Problema
+description: Algo deu errado numa partida
+labels: [bug]
+body:
+  - type: textarea
+    id: relato
+    attributes:
+      label: O que aconteceu?
+      description: O que você fez, o que esperava e o que apareceu. Uma imagem ajuda.
+    validations:
+      required: true
+  - type: input
+    id: jogo
+    attributes:
+      label: Versão do jogo
+      description: Aparece no canto do menu principal.
+      placeholder: U59-744825
+    validations:
+      required: true
+  - type: input
+    id: mod
+    attributes:
+      label: Versão do mod
+      placeholder: 0.5.1
+    validations:
+      required: true
+  - type: dropdown
+    id: conexao
+    attributes:
+      label: Como vocês estavam conectados?
+      options: [Convite da Steam, Rede local, Radmin ou outra VPN, Não estava em sala]
+    validations:
+      required: true
+  - type: textarea
+    id: registro
+    attributes:
+      label: Registro do jogo
+      description: Arraste o Player.log para cá. Ele pode conter o nome do seu usuário do Windows.
