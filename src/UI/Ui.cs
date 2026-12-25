@@ -30,7 +30,7 @@ namespace Intercolonial.UI
         public static Sprite Sprite(string name) => Find<Sprite>(name);
 
         /// <summary>Texto que veio de outra pessoa: não pode virar formatação nem link.</summary>
-        public static string Safe(string s) => (s ?? "").Replace('<', '‹').Replace('>', '›').Replace('{', '(').Replace('}', ')').Replace('\n', ' ');
+        public static string Safe(string s) => Core.Codec.Safe(s);
 
         static GameObject Node(string name, GameObject parent)
         {
@@ -212,13 +212,14 @@ namespace Intercolonial.UI
             for (int i = 0; i < 3; i++) { var b = Node("Bar", box); Paint(b, i < n ? new Color32(158, 209, 112, 255) : new Color32(98, 103, 122, 255), "web_box"); Size(b, 5, 6 + i * 5); b.SetActive(true); }
         }
 
-        public static Sprite Art(string tag) => Def.GetUISprite(Assets.GetPrefab(tag)).first;
+        public static Sprite Art(string tag) => Buildings.Arts.Is(tag) ? Buildings.Arts.Picture(tag) : Assets.TryGetPrefab(tag) == null ? null : Def.GetUISprite(Assets.GetPrefab(tag)).first;
 
         public static void Icon(GameObject parent, string tag, float size)
         {
             var go = Node("Icon", parent); var img = go.AddComponent<Image>();
-            var art = Def.GetUISprite(Assets.GetPrefab(tag));
-            img.sprite = art.first; img.color = art.second; img.preserveAspect = true; img.raycastTarget = false;
+            if (Buildings.Arts.Is(tag)) img.sprite = Art(tag);
+            else { var art = Def.GetUISprite(Assets.GetPrefab(tag)); img.sprite = art.first; img.color = art.second; }
+            img.preserveAspect = true; img.raycastTarget = false;
             Size(go, size, size); go.SetActive(true);
         }
 

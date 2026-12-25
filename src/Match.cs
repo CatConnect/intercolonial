@@ -11,7 +11,7 @@ namespace Intercolonial
     {
         static NewGameFlow flow;
         static readonly WorldWatch watch = new WorldWatch();
-        static bool hostIn;
+        static bool hostIn, wasHost;
 
         public static bool InMenu => Game.Instance == null && MainMenu.Instance != null;
         public static ulong NewId() => BitConverter.ToUInt64(Guid.NewGuid().ToByteArray(), 0) | 1;
@@ -41,6 +41,9 @@ namespace Intercolonial
 
             // Sala aberta de dentro de uma colônia: a partida já está em andamento.
             if (s.State == SessionState.Hosting && s.MatchId == 0 && inColony) s.StartMatch(NewId(), false, SharedWorld.Capture());
+            // A sala passou para este PC no meio da partida: o mundo combinado continua sendo o de antes.
+            if (inColony && s.State == SessionState.Hosting && !wasHost && s.MatchId != 0) hostIn = true;
+            wasHost = s.State == SessionState.Hosting;
             // Carregou outra colônia: quem criar uma agora recebe o mundo dela.
             if (inColony && !hostIn && s.State == SessionState.Hosting) s.SetWorld(SharedWorld.Capture());
             hostIn = inColony && s.State == SessionState.Hosting;
@@ -52,7 +55,7 @@ namespace Intercolonial
             switch (watch.Update(s, place == Place.Menu, () => Game.Instance != null ? SharedWorld.Capture() : ""))
             {
                 case WorldNews.Go: NewColony(); break;
-                case WorldNews.Warn: SharedWorld.Later += (SharedWorld.Later == "" ? "" : "\n\n") + "O anfitrião trocou de mundo. Para jogar no mesmo, volte ao menu e use Multijogador > Nova colônia.\n\nSe preferir, continue nesta colônia: as conversas e as trocas funcionam do mesmo jeito."; break;
+                case WorldNews.Warn: SharedWorld.Later += L.T("{0}O anfitrião trocou de mundo. Para jogar no mesmo, volte ao menu e use Multijogador > Nova colônia.\n\nSe preferir, continue nesta colônia: as conversas e as trocas funcionam do mesmo jeito.", (SharedWorld.Later == "" ? "" : "\n\n")); break;
             }
             SharedWorld.Tell();
         }

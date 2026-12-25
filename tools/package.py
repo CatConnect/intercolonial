@@ -17,6 +17,7 @@ versions = {
     "Intercolonial.csproj": version("Intercolonial.csproj", r"<Version>([\d.]+)<"),
     "assets/mod_info.yaml": version("assets/mod_info.yaml", r'version: "([\d.]+)"'),
     "assets/LEIA-ME.md": version("assets/LEIA-ME.md", r"Versão de teste (\d+\.\d+\.\d+)"),
+    "assets/READ-ME.md": version("assets/READ-ME.md", r"Test version (\d+\.\d+\.\d+)"),
 }
 if len(set(versions.values())) != 1:
     sys.exit(f"As versões não batem: {versions}")
@@ -32,7 +33,7 @@ target = root / f"dist/Intercolonial-{versions['src/Mod.cs']}.zip"
 target.parent.mkdir(exist_ok=True)
 with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
     z.write(root / "out/release/Intercolonial.dll", "Intercolonial/Intercolonial.dll")
-    for name in ["LEIA-ME.md", "mod.yaml", "mod_info.yaml"]:
+    for name in ["LEIA-ME.md", "READ-ME.md", "mod.yaml", "mod_info.yaml"]:
         z.write(root / "assets" / name, f"Intercolonial/{name}")
     z.write(root / "LICENSE", "Intercolonial/LICENSE")
 print(target)

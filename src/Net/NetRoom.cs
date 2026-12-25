@@ -11,8 +11,8 @@ namespace Intercolonial.Net
     /// <summary>A sala deste PC, seja pela Steam ou direto por IP. Só uma das duas de cada vez.</summary>
     public sealed class NetRoom : ITransport
     {
-        internal const string Lost = "A conexão caiu. Tentando de novo...";
-        const string Home = "mesma casa";
+        internal static string Lost => L.T("A conexão caiu. Tentando de novo...");
+        static string Home => L.T("mesma casa");
         const string IdKey = "IntercolonialLanId", NameKey = "IntercolonialName", AddressKey = "IntercolonialAddress";
 
         readonly SteamRoom steam; // nulo quando a Steam não está disponível
@@ -37,7 +37,9 @@ namespace Intercolonial.Net
             {
                 lanId = Match.NewId(); KPlayerPrefs.SetString(IdKey, lanId.ToString()); KPlayerPrefs.Save();
             }
-            Session = new Session(this, KPlayerPrefs.GetString(NameKey, "Jogador"), compat); Session.SetFace(Faces.Mine);
+            Session = new Session(this, KPlayerPrefs.GetString(NameKey, L.T("Jogador")), compat); Session.SetFace(Faces.Mine);
+            Session.NextHost = old => IsLan ? LanHeir() : steam?.Owner ?? 0;
+            Session.AddressOf = who => IsLan ? lan.AddressOf(who) : "";
             if (useSteam) steam = new SteamRoom(this);
         }
 
@@ -56,7 +58,7 @@ namespace Intercolonial.Net
         /// <summary>Sem a Steam não há de onde tirar o nome: o jogador escolhe.</summary>
         public void Rename(string name)
         {
-            name = Codec.Clip(name.Trim(), 32); if (name == "") name = "Jogador";
+            name = Codec.Clip(name.Trim(), 32); if (name == "") name = L.T("Jogador");
             Session.Name = name; KPlayerPrefs.SetString(NameKey, name); KPlayerPrefs.Save();
         }
 
@@ -69,18 +71,44 @@ namespace Intercolonial.Net
             at = IPAddress.Loopback; // nos testes, só este PC
 #endif
             try { lan = LanLink.Host(lanId, at); }
-            catch (SocketException e) { Status = "Não foi possível abrir a sala: a porta está em uso. Se você acabou de fechar uma sala, espere um minuto e tente de novo."; Mod.Log(Status + " " + e.SocketErrorCode); return; }
+            catch (SocketException e) { Status = L.T("Não foi possível abrir a sala: a porta está em uso. Se você acabou de fechar uma sala, espere um minuto e tente de novo."); Mod.Log(Status + " " + e.SocketErrorCode); return; }
             Addresses = FindAddresses(); announcer = LanFinder.Announce(at); nextDescribe = 0;
             Session.Host(); Mod.Log("Sala na rede local criada.");
+        }
+
+        double nextTry;
+        /// <summary>
+        /// Na rede local não há a Steam para apontar o novo anfitrião: é quem entrou primeiro na sala.
+        /// Ele abre a sala no próprio PC e os outros ligam para o IP que o anfitrião antigo tinha passado.
+        /// </summary>
+        ulong LanHeir()
+        {
+            var heir = Session.Players.FirstOrDefault(); double now = Session.Now;
+            if (heir == null || now < nextTry) return 0;
+            nextTry = now + 2;
+            if (heir.Id == lanId)
+            {
+                CloseLan(0);
+                var at = IPAddress.Any;
+#if DEV
+                at = IPAddress.Loopback;
+#endif
+                try { lan = LanLink.Host(lanId, at); } catch (SocketException e) { Mod.Log("Ainda não deu para continuar com a sala: " + e.SocketErrorCode); lan = LanLink.Idle(lanId); return 0; }
+                Addresses = FindAddresses(); announcer = LanFinder.Announce(at); nextDescribe = 0; Status = "";
+                Mod.Log("Esta sala passou para este PC."); return lanId;
+            }
+            if (heir.Address == "") return 0;
+            CloseLan(0); lan = LanLink.Join(lanId, heir.Address, LanLink.DefaultPort, 60); Status = L.T("O anfitrião saiu. Passando a sala para {0}...", heir.Name);
+            return heir.Id;
         }
 
         public void JoinLan(string address)
         {
             if (Busy) return;
             Leave();
-            if (!LanLink.Parse(address, out string host, out int port)) { Status = "Esse IP não está completo. Ele tem quatro números, como 26.10.20.30."; return; }
+            if (!LanLink.Parse(address, out string host, out int port)) { Status = L.T("Esse IP não está completo. Ele tem quatro números, como 26.10.20.30."); return; }
             LastAddress = address.Trim();
-            lan = LanLink.Join(lanId, host, port); lanBusy = true; Status = "Procurando a sala em " + host + "...";
+            if (!System.Net.IPAddress.TryParse(host, out _)) Core.Journal.Know(host); lan = LanLink.Join(lanId, host, port); lanBusy = true; Status = L.T("Procurando a sala em {0}...", host);
         }
 
         public void Leave()

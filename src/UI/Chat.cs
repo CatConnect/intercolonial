@@ -25,8 +25,8 @@ namespace Intercolonial.UI
             tall = this.height = height; log = scroll.gameObject;
             text = Ui.Label(list, "", colony ? "style_bodyTextSmall" : "style_bodyTextWhiteSmall", TextAlignmentOptions.TopLeft);
             var row = Ui.Box(parent, "ChatInput", false, 0, 4);
-            input = Ui.Input(row, "ChatField", "Escreva uma mensagem", Codec.MaxText, t => Mod.Room != null && Mod.Room.Session.Say(t));
-            Ui.Button(row, "Enviar", () => input.Send(), false, 70, 28);
+            input = Ui.Input(row, "ChatField", L.T("Escreva uma mensagem"), Codec.MaxText, t => Mod.Room != null && Mod.Room.Session.Say(t));
+            Ui.Button(row, L.T("Enviar"), () => input.Send(), false, 70, 28);
         }
 
         /// <summary>Ninguém disse nada ainda: a caixa fica baixa e sobra lugar para o resto.</summary>
@@ -60,7 +60,7 @@ namespace Intercolonial.UI
                     else sb.Append(colony ? "<b><color=#7F3D5E>" : "<b><color=#F0A8CC>").Append(Ui.Safe(l.From)).Append(":</color></b> ").Append(Ui.Safe(l.Text));
                 }
                 Empty = sb.Length == 0;
-                if (Empty) sb.Append(colony ? "<i><color=#7A7F90>Canal aberto. Diga oi!</color></i>" : "");
+                if (Empty) sb.Append(colony ? "<i><color=#7A7F90>" + L.T("Canal aberto. Diga oi!") + "</color></i>" : "");
                 text.text = sb.ToString();
             }
             if (settle > 0) { settle--; scroll.verticalNormalizedPosition = 0; } // o tamanho só fica certo alguns quadros depois

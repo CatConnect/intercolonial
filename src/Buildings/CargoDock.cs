@@ -1,3 +1,4 @@
+using Intercolonial.Core;
 using System.Collections.Generic;
 using System.Linq;
 using TUNING;
@@ -9,13 +10,11 @@ namespace Intercolonial.Buildings
     /// Doca de Carga: um armazém que os duplicantes enchem, mas de onde não tiram nada,
     /// para que o que foi separado para troca continue lá.
     /// </summary>
-    public sealed class CargoDock : KMonoBehaviour, ISim1000ms
+    public sealed class CargoDock : Dock, ISim1000ms
     {
         static readonly List<CargoDock> all = new List<CargoDock>();
         /// <summary>As docas da colônia aberta. As de uma cena que já fechou saem da lista.</summary>
         public static List<CargoDock> All { get { all.RemoveAll(d => d == null); return all; } }
-
-        [MyCmpReq] public Storage storage;
 
         [MyCmpReq] private KBatchedAnimController anim;
         [MyCmpReq] private KSelectable selectable;
@@ -43,7 +42,9 @@ namespace Intercolonial.Buildings
             anim.Play(name); anim.Queue("on");
         }
 
-        public void Spit() => Act("working_dispense");
+        public override void Arrived() { base.Arrived(); Act("working_dispense"); }
+        /// <summary>Onde a próxima carga sólida chega.</summary>
+        public static CargoDock Next => Receiving(All).FirstOrDefault();
 
         /// <summary>Quanto falta, em ciclos, para a próxima carga. Negativo: nada a caminho.</summary>
         public float Soonest
@@ -51,15 +52,20 @@ namespace Intercolonial.Buildings
             get
             {
                 double best = -1; var t = IntercolonialHub.Instance?.Trading;
-                if (t != null) foreach (var d in t.Deals) if (d.State == Core.DealState.Shipping && d.Get.Count > 0 && (best < 0 || d.Left < best)) best = d.Left;
+                if (t != null) foreach (var d in t.Deals) if (d.State == Core.DealState.Shipping && d.Get.Any(g => DockStock.Instance.Sort(g.Tag) == 0) && (best < 0 || d.Left < best)) best = d.Left;
                 return best < 0 ? -1 : (float)(best / 600);
             }
         }
 
-        public static string Text(float cycles) => cycles < 0.1f ? "instantes" : cycles.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') + " ciclo";
+        public static string Text(float cycles)
+        {
+            if (cycles < 0.1f) return L.T("instantes");
+            string n = cycles.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+            return L.T("{0} ciclo", L.Portuguese() ? n.Replace('.', ',') : n);
+        }
 
-        // Com várias docas, a carga sai na primeira: só ela mostra o aviso.
-        public void Sim1000ms(float dt) => Status.Set(selectable, Status.Coming, All[0] == this && Soonest >= 0, this);
+        // Com várias docas, a carga sai em uma só: é ela que mostra o aviso.
+        public void Sim1000ms(float dt) { Signals(dt); Status.Set(selectable, Status.Coming, Next == this && Soonest >= 0, this); }
         protected override void OnCleanUp() { all.Remove(this); base.OnCleanUp(); }
     }
 
@@ -78,8 +84,9 @@ namespace Intercolonial.Buildings
             d.Overheatable = false;
             d.AudioCategory = "Metal";
             d.DefaultAnimState = "on";
+            d.LogicOutputPorts = Dock.Ports(new CellOffset(0, 1), new CellOffset(0, 0));
             d.AddSearchTerms(STRINGS.SEARCH_TERMS.STORAGE);
-            d.AddSearchTerms("comércio, troca, doca, transporte, intercolonial");
+            d.AddSearchTerms(L.T("comércio, troca, doca, transporte, intercolonial"));
             return d;
         }
 

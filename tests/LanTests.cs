@@ -60,6 +60,8 @@ class Wire
 
 static class LanTests
 {
+    /// <summary>Cada execução usa as próprias portas: duas ao mesmo tempo não se atrapalham.</summary>
+    public static readonly int Port = 20000 + Environment.ProcessId / 4 % 290 * 100;
     static readonly Stopwatch clock = Stopwatch.StartNew();
     static double Now => clock.Elapsed.TotalSeconds;
     static bool Until(double max, Func<bool> done, params LanPlayer[] ps)
@@ -100,7 +102,7 @@ static class LanTests
 
     static void Play(Action<bool, string> Ok)
     {
-        var (a, b) = Pair(41001);
+        var (a, b) = Pair(Port + 1);
         string heard = ""; a.S.ChatReceived += (_, t, _) => heard += t; for (int i = 0; i < 200; i++) b.S.Say(i + ",");
         Ok(Until(5, () => heard == string.Concat(Enumerable.Range(0, 200).Select(i => i + ",")), a, b), "por IP: 200 mensagens seguidas chegam todas e em ordem");
         b.S.RequestClock(true, 2); Ok(Until(5, () => a.S.ClockPaused && a.S.ClockSpeed == 2, a, b), "por IP: pausa e velocidade valem para os dois");
@@ -111,7 +113,7 @@ static class LanTests
 
     static void Cut(Action<bool, string> Ok)
     {
-        var w = new Wire(41012, 41002); var (a, b) = Pair(41002, 41012); Trade(a, b, a, b);
+        var w = new Wire(Port + 12, Port + 2); var (a, b) = Pair(Port + 2, Port + 12); Trade(a, b, a, b);
         a.T.Propose(2, "", World.G("a", 20), new()); w.Cut();
         bool gone = Until(3, () => a.S.Players.Count == 1, a, b); Until(5, () => false, a, b);
         Ok(gone && b.S.State == SessionState.Joined, "queda: o anfitrião tira quem caiu e o convidado continua tentando");
@@ -123,7 +125,7 @@ static class LanTests
 
     static void Freeze(Action<bool, string> Ok)
     {
-        var (a, b) = Pair(41003); int d = a.Downs; b.Frozen = true; Until(19, () => false, a);
+        var (a, b) = Pair(Port + 3); int d = a.Downs; b.Frozen = true; Until(19, () => false, a);
         Ok(a.Downs == d && a.S.Players.Count == 2, "19 s carregando uma colônia não derrubam a conexão");
         b.Frozen = false; Ok(Trade(a, b, a, b), "e o jogo segue depois");
         a.Link.Close(); b.Link.Close();
@@ -131,7 +133,7 @@ static class LanTests
 
     static void Silent(Action<bool, string> Ok)
     {
-        var w = new Wire(41014, 41004); var (a, b) = Pair(41004, 41014); w.Mute = true;
+        var w = new Wire(Port + 14, Port + 4); var (a, b) = Pair(Port + 4, Port + 14); w.Mute = true;
         Ok(Until(17, () => a.S.Players.Count == 1, a, b), "conexão que emudece sem avisar é percebida em 15 s"); w.Mute = false;
         Ok(Until(10, () => a.S.Players.Count == 2 && b.S.State == SessionState.Joined, a, b), "e refeita quando a rede volta");
         a.Link.Close(); b.Link.Close();
@@ -139,32 +141,32 @@ static class LanTests
 
     static void Refuse(Action<bool, string> Ok)
     {
-        var a = new LanPlayer(1, "Ana", true, 41005); var b = new LanPlayer(2, "Beto", false, 41005, "v2"); var c = new LanPlayer(1, "Eu", false, 41005);
+        var a = new LanPlayer(1, "Ana", true, Port + 5); var b = new LanPlayer(2, "Beto", false, Port + 5, "v2"); var c = new LanPlayer(1, "Eu", false, Port + 5);
         Until(4, () => b.S.Problem != "" && c.Failed != null, a, b, c);
         Ok(b.S.State == SessionState.Off && b.S.Problem.StartsWith("Versões diferentes"), "versão diferente é recusada com explicação");
         Ok(c.Failed?.Contains("mesmo PC") == true, "entrar no próprio IP é explicado");
-        var n = new LanPlayer(3, "Caio", false, 41099); Ok(Until(8, () => n.Failed != null, n) && n.Failed.Contains("Não achei"), "IP sem sala é explicado");
-        try { LanLink.Host(5, IPAddress.Loopback, 41005); Ok(false, "porta em uso é percebida"); } catch (SocketException) { Ok(true, "porta em uso é percebida"); }
-        a.Link.Close(); Thread.Sleep(300); var again = LanLink.Host(5, IPAddress.Loopback, 41005); Ok(true, "e dá para abrir outra sala logo depois de sair"); again.Close();
+        var n = new LanPlayer(3, "Caio", false, Port + 99); Ok(Until(8, () => n.Failed != null, n) && n.Failed.Contains("Não achei"), "IP sem sala é explicado");
+        try { LanLink.Host(5, IPAddress.Loopback, Port + 5); Ok(false, "porta em uso é percebida"); } catch (SocketException) { Ok(true, "porta em uso é percebida"); }
+        a.Link.Close(); Thread.Sleep(300); var again = LanLink.Host(5, IPAddress.Loopback, Port + 5); Ok(true, "e dá para abrir outra sala logo depois de sair"); again.Close();
     }
 
     static void Garbage(Action<bool, string> Ok)
     {
-        var (a, b) = Pair(41006); var r = new Random(3); var junk = new List<TcpClient>();
+        var (a, b) = Pair(Port + 6); var r = new Random(3); var junk = new List<TcpClient>();
         for (int i = 0; i < 40; i++)
         {
-            var t = new TcpClient(); t.Connect(IPAddress.Loopback, 41006); junk.Add(t); var d = new byte[r.Next(0, 300)]; r.NextBytes(d);
+            var t = new TcpClient(); t.Connect(IPAddress.Loopback, Port + 6); junk.Add(t); var d = new byte[r.Next(0, 300)]; r.NextBytes(d);
             if (i % 3 == 0) { d = new byte[60]; "ICOL"u8.CopyTo(d); d[4] = Codec.Protocol; d[5] = (byte)(i + 9); r.NextBytes(d.AsSpan(13)); }
             try { t.GetStream().Write(d); } catch { }
         }
         Ok(Trade(a, b, a, b), "lixo na porta não atrapalha quem está jogando"); junk.ForEach(t => t.Close());
-        Until(6, () => false, a, b); var c = new LanPlayer(3, "Caio", false, 41006);
+        Until(6, () => false, a, b); var c = new LanPlayer(3, "Caio", false, Port + 6);
         Ok(Until(5, () => a.S.Players.Count == 3, a, b, c), "nem impede outro amigo de entrar"); foreach (var p in new[] { a, b, c }) p.Link.Close();
     }
 
     static void Four(Action<bool, string> Ok)
     {
-        var a = new LanPlayer(1, "A", true, 41007); var g = Enumerable.Range(2, 4).Select(i => new LanPlayer((ulong)i, "G" + i, false, 41007)).ToList(); var all = g.Append(a).ToArray();
+        var a = new LanPlayer(1, "A", true, Port + 7); var g = Enumerable.Range(2, 4).Select(i => new LanPlayer((ulong)i, "G" + i, false, Port + 7)).ToList(); var all = g.Append(a).ToArray();
         Until(6, () => g.Count(x => x.S.State == SessionState.Joined) == 3 && g.Any(x => x.S.Problem != ""), all);
         Ok(a.S.Players.Count == 4 && g.Count(x => x.S.Problem == "A sala está cheia.") == 1, "quatro entram e o quinto recebe \"sala cheia\"");
         var inside = g.Where(x => x.S.Connected).ToList(); foreach (var p in inside.Append(a)) { p.S.SetLocal(Place.Colony, "C", true); p.Goods.Have["a"] = p.Goods.Have["b"] = 50; }
@@ -174,12 +176,12 @@ static class LanTests
 
     static void Find(Action<bool, string> Ok)
     {
-        const int port = 41010; var me = new[] { new KeyValuePair<IPAddress, IPAddress>(IPAddress.Loopback, IPAddress.Loopback) };
+        int port = Port + 10; var me = new[] { new KeyValuePair<IPAddress, IPAddress>(IPAddress.Loopback, IPAddress.Loopback) };
         LanFinder a = null, f = LanFinder.Search(me, port);
         Thread.Sleep(400); Ok(f.Rooms().Count == 0, "busca: sem sala aberta, a lista fica vazia");
         a = LanFinder.Announce(IPAddress.Loopback, port); a.Describe(9, "Ana", "v1", 2, true); LanPlayer none = null;
         bool Wait(double s, Func<bool> c) { for (double e = Now + s; Now < e; Thread.Sleep(20)) if (c()) return true; return c(); }
-        Ok(none == null && Wait(4, () => f.Rooms().Count == 1) && f.Rooms()[0] is { Id: 9, Name: "Ana", Compat: "v1", Players: 2, Playing: true } r && r.Address == "127.0.0.1:41010", "busca: a sala aberta aparece, com nome e lugares");
+        Ok(none == null && Wait(4, () => f.Rooms().Count == 1) && f.Rooms()[0] is { Id: 9, Name: "Ana", Compat: "v1", Players: 2, Playing: true } r && r.Address == "127.0.0.1:" + port, "busca: a sala aberta aparece, com nome e lugares");
         using (var u = new UdpClient()) { var rnd = new Random(1); for (int i = 0; i < 300; i++) { var d = new byte[rnd.Next(1, 400)]; rnd.NextBytes(d); if (i % 2 == 0) "ICOL"u8.CopyTo(d.Length > 4 ? d : new byte[4]); u.Send(d, d.Length, "127.0.0.1", port); } }
         a.Describe(9, "Ana", "v1", 3, true); Ok(Wait(4, () => f.Rooms().Count == 1 && f.Rooms()[0].Players == 3), "busca: lixo não atrapalha e os lugares se atualizam");
         a.Close(); Ok(Wait(9, () => f.Rooms().Count == 0), "busca: sala fechada some da lista"); f.Close();
@@ -187,8 +189,16 @@ static class LanTests
 
     static void Leaving(Action<bool, string> Ok)
     {
-        var (a, b) = Pair(41008); b.Link.Close(400); Ok(Until(3, () => a.S.Players.Count == 1, a), "quem sai é tirado da lista na hora");
-        var c = new LanPlayer(3, "Caio", false, 41008); Until(5, () => c.S.Connected, a, c);
+        // Quem sai se despede mesmo com o outro falando sem parar.
+        int missed = 0;
+        for (int i = 0; i < 12; i++)
+        {
+            var (h, g) = Pair(Port + 8); for (int k = 0; k < 400; k++) g.Link.Send(1, new byte[3000]);
+            h.Link.Close(400); bool heard = Until(3, () => g.S.State == SessionState.Off, g); if (!heard) missed++; g.Link.Close();
+        }
+        Ok(missed == 0, $"a despedida chega mesmo com dados a caminho ({missed} perdidas)");
+        var (a, b) = Pair(Port + 8); b.Link.Close(400); Ok(Until(3, () => a.S.Players.Count == 1, a), "quem sai é tirado da lista na hora");
+        var c = new LanPlayer(3, "Caio", false, Port + 8); Until(5, () => c.S.Connected, a, c);
         a.S.SendTrade(3, new byte[] { 1 }); a.Link.Close(400);
         Ok(Until(3, () => c.S.State == SessionState.Off, c) && c.S.Problem == "O anfitrião saiu da sala.", "se o anfitrião sai, o convidado é avisado e não fica tentando"); c.Link.Close();
     }

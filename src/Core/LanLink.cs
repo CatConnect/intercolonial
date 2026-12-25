@@ -40,7 +40,7 @@ namespace Intercolonial.Core
         {
             public ulong Id; public TcpClient Tcp;
             public readonly BlockingCollection<byte[]> Out = new BlockingCollection<byte[]>();
-            public Thread Writer;
+            public Thread Writer; public volatile bool Ended;
         }
 
         LanLink(ulong id) { this.id = id; }
@@ -57,12 +57,16 @@ namespace Intercolonial.Core
             return link;
         }
 
-        public static LanLink Join(ulong id, string host, int port = DefaultPort)
+        /// <param name="patience">Por quantos segundos insistir se ainda não há sala nesse endereço.</param>
+        public static LanLink Join(ulong id, string host, int port = DefaultPort, int patience = 0)
         {
             var link = new LanLink(id);
-            Run(() => link.StayConnected(host, port));
+            Run(() => link.StayConnected(host, port, patience));
             return link;
         }
+
+        /// <summary>Uma ligação sem ninguém, enquanto não dá para abrir a sala.</summary>
+        public static LanLink Idle(ulong id) => new LanLink(id);
 
         /// <summary>Lê "26.1.2.3" ou "26.1.2.3:27373".</summary>
         public static bool Parse(string text, out string host, out int port)
@@ -90,6 +94,12 @@ namespace Intercolonial.Core
             Post(p, data);
         }
 
+        /// <summary>De que IP essa pessoa se conectou, ou null.</summary>
+        public string AddressOf(ulong who)
+        {
+            lock (peers) try { return peers.TryGetValue(who, out var p) ? (p.Tcp.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() : null; } catch (Exception e) when (Expected(e)) { return null; }
+        }
+
         static void Post(Peer p, byte[] data) { try { p.Out.Add(data); } catch (InvalidOperationException) { } }
 
         /// <summary>Despede-se e fecha. Espera um pouco para a despedida sair.</summary>
@@ -105,9 +115,10 @@ namespace Intercolonial.Core
 
         static void Run(System.Action a) => new Thread(() =>
         {
-            try { a(); } catch (Exception) { } // um erro aqui fecharia o jogo inteiro
+            try { a(); } catch (Exception e) { Journal.Add("Rede local, erro: " + e); } // sem isto, fecharia o jogo inteiro
         }) { IsBackground = true, Name = "Intercolonial" }.Start();
 
+        static string Short(Exception e) => e.GetType().Name + ((e.InnerException ?? e) is SocketException s ? " " + s.SocketErrorCode : "");
         static bool Expected(Exception e) => e is IOException || e is SocketException || e is ObjectDisposedException || e is InvalidOperationException;
 
         // ---- anfitrião ----
@@ -138,20 +149,21 @@ namespace Intercolonial.Core
                 if (!ok || same || who == 0) { tcp.Close(); return; }
                 p = Open(who, tcp);
             }
-            catch (Exception e) when (Expected(e)) { tcp.Close(); }
+            catch (Exception e) when (Expected(e)) { Journal.Add("Rede local: alguém tentou entrar e a conexão parou. " + Short(e)); tcp.Close(); }
             finally { Interlocked.Decrement(ref greeting); }
             if (p != null) Read(p);
         }
 
         // ---- convidado ----
 
-        void StayConnected(string host, int port)
+        void StayConnected(string host, int port, int patience)
         {
-            for (bool first = true; !closed; first = false)
+            var since = System.Diagnostics.Stopwatch.StartNew(); bool met = false;
+            while (!closed)
             {
                 string why = Connect(host, port, out var p, out bool final);
-                if (p != null) { bool bye = Read(p); if (bye) return; }
-                else if (first || final) { events.Enqueue(new LanEvent { Kind = LanEventKind.Failed, Text = why }); return; }
+                if (p != null) { met = true; bool bye = Read(p); if (bye) return; }
+                else if (final || !met && since.Elapsed.TotalSeconds >= patience) { events.Enqueue(new LanEvent { Kind = LanEventKind.Failed, Text = why }); return; }
                 for (int i = 0; i < Retry / 100 && !closed; i++) Thread.Sleep(100);
             }
         }
@@ -159,7 +171,7 @@ namespace Intercolonial.Core
         string Connect(string host, int port, out Peer p, out bool final)
         {
             p = null; final = false;
-            const string nobody = "Não achei uma sala nesse IP. Confira o número, se a sala está aberta e se o firewall do Windows do anfitrião liberou o jogo.";
+            string nobody = L.T("Não achei uma sala nesse IP. Confira o número, se a sala está aberta e se o firewall do Windows do anfitrião liberou o jogo.");
             var tcp = new TcpClient(AddressFamily.InterNetwork);
             try
             {
@@ -168,12 +180,12 @@ namespace Intercolonial.Core
                 tcp.EndConnect(wait);
                 Tune(tcp, HelloWait);
                 var s = tcp.GetStream(); WriteHello(s, id);
-                if (!ReadHello(s, out ulong who)) { tcp.Close(); final = true; return "Vocês estão com versões diferentes do mod. Instalem o mesmo arquivo."; }
-                if (who == id) { tcp.Close(); final = true; return "Esse IP é deste mesmo PC. Digite o IP do anfitrião."; }
+                if (!ReadHello(s, out ulong who)) { tcp.Close(); final = true; return L.T("Vocês estão com versões diferentes do mod. Instalem o mesmo arquivo."); }
+                if (who == id) { tcp.Close(); final = true; return L.T("Esse IP é deste mesmo PC. Digite o IP do anfitrião."); }
                 p = Open(who, tcp);
                 return null;
             }
-            catch (Exception e) when (Expected(e) || e is ArgumentException) { tcp.Close(); return nobody; }
+            catch (Exception e) when (Expected(e) || e is ArgumentException) { Journal.Add("Rede local: sem resposta. " + Short(e)); tcp.Close(); return nobody; }
         }
 
         // ---- os dois lados ----
@@ -189,7 +201,8 @@ namespace Intercolonial.Core
         static bool ReadHello(Stream s, out ulong id)
         {
             id = 0; var b = new byte[13];
-            if (!Fill(s, b, b.Length) || !b.Take(4).SequenceEqual(Magic) || b[4] != Codec.Protocol) return false;
+            if (!Fill(s, b, b.Length)) throw new IOException(L.T("Fechou sem responder.")); // caiu no meio da apresentação: não diz nada sobre a versão
+            if (!b.Take(4).SequenceEqual(Magic) || b[4] != Codec.Protocol) return false;
             id = BitConverter.ToUInt64(b, 5); return true;
         }
 
@@ -228,9 +241,9 @@ namespace Intercolonial.Core
                 }
                 s.Write(BitConverter.GetBytes(Bye), 0, 4);
                 p.Tcp.Client.Shutdown(SocketShutdown.Send);
-                Thread.Sleep(200); // fechar com dados por ler faria o outro lado perder a despedida
+                for (int i = 0; i < 100 && !p.Ended; i++) Thread.Sleep(10); // fechar com dados por ler faria o outro lado perder a despedida
             }
-            catch (Exception) { }
+            catch (Exception e) { if (!closed) Journal.Add("Rede local: o envio parou. " + Short(e)); }
             p.Tcp.Close();
         }
 
@@ -250,17 +263,19 @@ namespace Intercolonial.Core
                     var data = new byte[n];
                     if (!Fill(s, data, n)) break;
                     while (events.Count > MaxWaiting && !closed) Thread.Sleep(20); // o jogo está travado: a rede espera
+                    if (closed) continue; // de saída: só esvazia, até o outro ouvir a despedida
                     // Dentro da trava: nada de uma conexão antiga pode chegar depois da nova.
                     lock (peers) if (peers.TryGetValue(p.Id, out var now) && now == p) events.Enqueue(new LanEvent { Kind = LanEventKind.Data, Peer = p.Id, Data = data }); else break;
                 }
             }
-            catch (Exception e) when (Expected(e)) { }
+            catch (Exception e) when (Expected(e)) { if (!closed) Journal.Add("Rede local: a conexão parou. " + Short(e)); }
             lock (peers)
                 if (peers.TryGetValue(p.Id, out var now) && now == p)
                 {
                     peers.Remove(p.Id);
                     events.Enqueue(new LanEvent { Kind = LanEventKind.Down, Peer = p.Id, Clean = bye });
                 }
+            p.Ended = true;
             Drop(p);
             return bye;
         }

@@ -20,17 +20,21 @@ namespace Intercolonial.Dev
         /// <summary>Doca de mentira: um dicionário.</summary>
         public sealed class Shop : IStock
         {
+            public static string Sign = "";
             public Dictionary<string, float> Have = new Dictionary<string, float>();
             public double TravelTime => 600;
             public float Count(string t) => Have.TryGetValue(t, out var v) ? v : 0;
-            public List<Good> Shelf() { var l = new List<Good>(); foreach (var h in Have) if (h.Value > 0) l.Add(new Good { Tag = h.Key, Amount = h.Value }); return l; }
+            public List<Good> Shelf() { var l = new List<Good>(); foreach (var h in Have) if (h.Value > 0) l.Add(new Good { Tag = h.Key, Amount = h.Value, Germ = Sort(h.Key) == 3 ? Sign : "" }); return l; }
             public bool Tradable(string t) => Buildings.DockStock.Instance.Tradable(t);
             public List<Good> Take(List<Good> w)
             {
                 if (w.Exists(g => Count(g.Tag) < g.Amount)) return null;
-                return w.ConvertAll(g => { Have[g.Tag] -= g.Amount; return new Good { Tag = g.Tag, Amount = g.Amount, Temp = 280, Rot = 1000, Germ = "FoodPoisoning", Germs = 500 }; });
+                return w.ConvertAll(g => { Have[g.Tag] -= g.Amount; return new Good { Tag = g.Tag, Amount = g.Amount, Temp = 280, Rot = 1000, Germ = Sort(g.Tag) == 3 ? Sign : "FoodPoisoning", Germs = 500 }; });
             }
-            public void Put(List<Good> l) { foreach (var g in l) Have[g.Tag] = Count(g.Tag) + g.Amount; }
+            public List<Good> Return(List<Good> l) => Put(l);
+            public List<Good> Put(List<Good> l) { foreach (var g in l) Have[g.Tag] = Count(g.Tag) + g.Amount; return null; }
+            public int Sort(string t) => Buildings.DockStock.Instance.Sort(t);
+            public int Docks { get; set; } = 3;
         }
 
         public static bool Playing, Hold, Mute;
@@ -44,6 +48,9 @@ namespace Intercolonial.Dev
             public void Send(ulong peer, byte[] d) => toGame.Enqueue(d);
         }
 
+        /// <summary>Volta à sala com a mesma colônia, como quem reabriu o jogo.</summary>
+        public static void Back() { var t = T; Start(false); T = t; Playing = true; }
+
         public static void Start(bool host)
         {
             toBot.Clear(); toGame.Clear(); Playing = Hold = false; Time = -1; Max = 9;
@@ -56,6 +63,9 @@ namespace Intercolonial.Dev
 
             if (host) { S.Host(); Mod.Room.DevJoin(Id); } else S.Join(Mod.Room.LocalId);
         }
+
+        /// <summary>O jogo dele fechou e voltou o último save, sozinho.</summary>
+        public static void Rewind() => T.Load(books[Points[Points.Count - 1]]);
 
         public static void Stop() { S = null; Mod.Room.Session.PeerLeft(Id); }
 

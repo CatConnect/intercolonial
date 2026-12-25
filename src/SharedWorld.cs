@@ -27,13 +27,18 @@ namespace Intercolonial
 
         public static void Show(string text) => Util.KInstantiateUI<ConfirmDialogScreen>(ScreenPrefabs.Instance.ConfirmDialogScreen.gameObject, Global.Instance.globalCanvas, true).PopupConfirmDialog(text, () => { }, null);
 
+        const string SiblingsKey = "Intercolonial_Siblings";
+        /// <summary>Preferência de quem cria a sala: cada colônia no próprio mapa, ou todas no mesmo.</summary>
+        public static bool Siblings { get => KPlayerPrefs.GetInt(SiblingsKey, 1) == 1; set { KPlayerPrefs.SetInt(SiblingsKey, value ? 1 : 0); KPlayerPrefs.Save(); } }
+        static int attempt;
+
         /// <summary>O mundo escolhido neste PC. Vazio se não der para descrever.</summary>
         public static string Capture()
         {
             try
             {
                 var g = CustomGameSettings.Instance;
-                return g.GetSettingsCoordinate() + "|" + string.Concat(extra.Select(c => g.GetCurrentQualitySetting(c).id == "Enabled" ? "1" : "0"));
+                return g.GetSettingsCoordinate() + "|" + string.Concat(extra.Select(c => g.GetCurrentQualitySetting(c).id == "Enabled" ? "1" : "0")) + (Siblings ? "1" : "0");
             }
             catch (Exception) { return ""; } // ainda carregando
         }
@@ -55,14 +60,14 @@ namespace Intercolonial
             var s = Mod.Room?.Session;
             if (s == null || s.State != SessionState.Joined) return true;
             if (s.MatchId == 0) { RoomScreen.Open(); return false; }
-            string no = "Não foi possível usar o mundo do anfitrião.";
+            string no = L.T("Não foi possível usar o mundo do anfitrião.");
             try
             {
                 no = Apply(s.World);
                 if (no == null && Generate()) return false;
             }
             catch (Exception e) { Mod.Log("Mundo do anfitrião: " + e); }
-            Show((no ?? "Não foi possível usar o mundo do anfitrião.") + "\n\nEscolha um asteroide para a sua colônia. A partida funciona do mesmo jeito.");
+            Show(L.T("{0}\n\nEscolha um asteroide para a sua colônia. A partida funciona do mesmo jeito.", (no ?? L.T("Não foi possível usar o mundo do anfitrião."))));
             return true;
         }
 
@@ -71,17 +76,17 @@ namespace Intercolonial
         {
             var parts = world.Split('|');
             var c = CustomGameSettings.ParseSettingCoordinate(parts[0]); // tudo, asteroide, semente, regras, histórias, misturas
-            if (parts.Length != 2 || c.Length != 6 || !int.TryParse(c[2], out _)) return "O anfitrião não informou o mundo dele.";
+            if (parts.Length != 2 || c.Length != 6 || !int.TryParse(c[2], out int seed)) return L.T("O anfitrião não informou o mundo dele.");
             var g = CustomGameSettings.Instance;
             ProcGenGame.WorldGen.WaitForPendingLoadSettings();
             g.LoadClusters();
             var cluster = SettingsCache.GetClusterNames().Select(n => SettingsCache.clusterLayouts.GetClusterData(n)).FirstOrDefault(l => l.coordinatePrefix == c[1]);
             if (cluster == null || cluster.requiredDlcIds != null && !cluster.requiredDlcIds.All(d => string.IsNullOrEmpty(d) || DlcManager.IsContentSubscribed(d)))
-                return "O asteroide do anfitrião é de um pacote de conteúdo que você não tem.";
+                return L.T("O asteroide do anfitrião é de um pacote de conteúdo que você não tem.");
 
             g.SetSurvivalDefaults(); g.DisableAllStories(); g.DisableAllMixing();
             g.SetQualitySetting(CustomGameSettingConfigs.ClusterLayout, cluster.filePath);
-            g.SetQualitySetting(CustomGameSettingConfigs.WorldgenSeed, c[2]);
+            g.SetQualitySetting(CustomGameSettingConfigs.WorldgenSeed, WorldWatch.Siblings(world) ? WorldWatch.Seed(seed, Mod.Room.LocalId, attempt++).ToString() : c[2]);
             g.ParseAndApplySettingsCode(c[3]); g.ParseAndApplyStoryTraitSettingsCode(c[4]); g.ParseAndApplyMixingSettingsCode(c[5]);
             for (int i = 0; i < extra.Length && i < parts[1].Length; i++) g.SetQualitySetting(extra[i], parts[1][i] == '1' ? "Enabled" : "Disabled");
             // Pacotes que só o anfitrião tem ficam de fora: o asteroide é o mesmo, sem esses extras.
@@ -90,7 +95,7 @@ namespace Intercolonial
             // Salvar na nuvem é preferência de cada um.
             if (SaveLoader.GetCloudSavesAvailable()) g.SetQualitySetting(CustomGameSettingConfigs.SaveToCloud, SaveLoader.GetCloudSavesDefaultPref());
             string here = CustomGameSettings.ParseSettingCoordinate(g.GetSettingsCoordinate())[5];
-            Later = here == c[5] ? "" : "O anfitrião tem pacotes de conteúdo ligados que você não tem. O asteroide é o mesmo, mas o seu mapa pode sair diferente do dele.";
+            Later = here == c[5] ? "" : L.T("O anfitrião tem pacotes de conteúdo ligados que você não tem. O asteroide é o mesmo, mas sem os extras desses pacotes.");
             Mod.Log("Mundo do anfitrião: " + world + " | aqui: " + Capture());
             return null;
         }
@@ -125,7 +130,7 @@ namespace Intercolonial
         static void Say()
         {
             if (said) return; said = true;
-            SharedWorld.Show("O Intercolonial está desligado: este jogo está desatualizado.\n\nVersão deste jogo: " + Mod.Build + "\nO mod precisa da: " + Mod.MinBuild + " ou mais nova\n\nAtualize o Oxygen Not Included na Steam. Todos na sala precisam da mesma versão.");
+            SharedWorld.Show(L.T("O Intercolonial está desligado: este jogo está desatualizado.\n\nVersão deste jogo: {0}\nO mod precisa da: {1} ou mais nova\n\nAtualize o Oxygen Not Included na Steam. Todos na sala precisam da mesma versão.", Mod.Build, Mod.MinBuild));
 #if DEV
             MainMenu.Instance.StartCoroutine(Shoot());
         }

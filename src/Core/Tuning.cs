@@ -65,13 +65,14 @@ namespace Intercolonial.Core
         };
 
         /// <summary>O que se ouve com o contato já feito.</summary>
-        public static string Chatter(int step, int seed) => Clear[(int)(((uint)step + (uint)seed) % Clear.Length)];
+        public static string Chatter(int step, int seed) => L.T(Clear[(int)(((uint)step + (uint)seed) % Clear.Length)]);
+        public static IEnumerable<string> All => Lost.Concat(Near).Concat(Clear);
 
         /// <summary>A transmissão do momento. Muda a cada passo e não repete a anterior.</summary>
         public static string Heard(bool someone, float progress, int step, int seed)
         {
             var l = someone && progress >= 0.6f ? Near : Lost;
-            return l[(int)(((uint)step + (uint)seed) % l.Length)];
+            return L.T(l[(int)(((uint)step + (uint)seed) % l.Length)]);
         }
 
         /// <summary>Direção fixa de cada colônia no radar, em graus.</summary>

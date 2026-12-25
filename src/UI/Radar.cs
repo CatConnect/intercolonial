@@ -105,8 +105,8 @@ namespace Intercolonial.UI
             if (!on) return "";
             var next = near.Where(p => !hub.Found(p.Id)).OrderByDescending(p => hub.Signal(p.Id)).FirstOrDefault();
             string name = next == null ? "" : "\n<b>" + Ui.Safe(Tuning.Garble(next.Colony, hub.Signal(next.Id), (int)(Time.unscaledTime * 8))) + "</b>";
-            if (hub.Searching) return "SINAL " + Mathf.FloorToInt(hub.Progress * 100) + "%" + name;
-            return next != null ? "SINAL NOVO " + Mathf.FloorToInt(hub.Signal(next.Id) * 100) + "%" + name : hub.Contacts > 0 ? "EM CONTATO" : "OUVINDO";
+            if (hub.Searching) return L.T("SINAL {0}%", Mathf.FloorToInt(hub.Progress * 100)) + name;
+            return next != null ? L.T("SINAL NOVO {0}%", Mathf.FloorToInt(hub.Signal(next.Id) * 100)) + name : hub.Contacts > 0 ? L.T("EM CONTATO") : L.T("OUVINDO");
         }
 
         string Say(bool on, List<Member> near)

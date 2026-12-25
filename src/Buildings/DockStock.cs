@@ -21,22 +21,30 @@ namespace Intercolonial.Buildings
         static IEnumerable<PrimaryElement> Items() => CargoDock.All.SelectMany(d => d.storage.items).Where(i => i != null).Select(i => i.GetComponent<PrimaryElement>()).Where(p => p != null && p.Units > 0 && !Spiced(p));
         static bool Spiced(PrimaryElement p) { var e = p.GetComponent<Edible>(); return e != null && e.Spices.Count > 0; } // o tempero não viaja
 
-        public float Count(string tag) => Whole(tag, Items().Where(p => p.PrefabID().Name == tag).Sum(p => p.Units));
+        /// <summary>0: sólido. 1: líquido. 2: gás.</summary>
+        public int Sort(string tag) { if (Arts.Is(tag)) return 3; var e = ElementLoader.GetElement(tag); return e == null || e.IsSolid ? 0 : e.IsLiquid ? 1 : 2; }
+        public int Docks => (PipeDock.All(1).Count > 0 ? 1 : 0) | (PipeDock.All(2).Count > 0 ? 2 : 0);
+        static IEnumerable<PrimaryElement> Fluids() => PipeDock.All(1).Concat(PipeDock.All(2)).SelectMany(d => d.storage.items).Where(i => i != null).Select(i => i.GetComponent<PrimaryElement>()).Where(p => p != null && p.Mass > 0);
 
-        public List<Good> Shelf() => Items().GroupBy(p => p.PrefabID().Name).Where(g => Tradable(g.Key))
-            .Select(g => new Good { Tag = g.Key, Amount = Whole(g.Key, g.Sum(p => p.Units)) }).Where(g => g.Amount > 0).ToList();
+        static List<Good> Works => IntercolonialHub.Instance == null ? new List<Good>() : IntercolonialHub.Instance.Arts;
+        public float Count(string tag) => Sort(tag) == 3 ? Works.Count(g => g.Tag == tag) : Sort(tag) != 0 ? Fluids().Where(p => p.PrefabID().Name == tag).Sum(p => p.Mass) : Whole(tag, Items().Where(p => p.PrefabID().Name == tag).Sum(p => p.Units));
 
-        public static bool ByMass(string tag) => ElementLoader.GetElement(tag) != null;
+        public List<Good> Shelf() => Items().Concat(Fluids()).GroupBy(p => p.PrefabID().Name).Where(g => Tradable(g.Key))
+            .Select(g => new Good { Tag = g.Key, Amount = Whole(g.Key, g.Sum(p => p.Units)) }).Where(g => g.Amount > 0).Concat(Works.Select(g => new Good { Tag = g.Tag, Amount = 1, Germ = g.Germ })).ToList();
+
+        public static bool ByMass(string tag) => !Arts.Is(tag) && ElementLoader.GetElement(tag) != null;
         static float Whole(string tag, float n) => ByMass(tag) ? n : Mathf.Floor(n + 0.001f);
 
         /// <summary>O outro PC pode mandar qualquer nome: só vale o que a doca aceitaria.</summary>
         public bool Tradable(string tag)
         {
+            if (Arts.Is(tag)) return Arts.Stage(tag) != null;
             if (known.TryGetValue(tag, out bool ok)) return ok;
             var go = tag == "" ? null : Assets.TryGetPrefab(tag);
             var id = go == null ? null : go.GetComponent<KPrefabID>();
             var el = ElementLoader.GetElement(tag);
-            ok = id != null && (el == null || el.IsSolid && !el.disabled) && go.GetComponent<Pickupable>() != null && go.GetComponent<PrimaryElement>() != null
+            if (el != null && !el.IsSolid) { known[tag] = ok = id != null && !el.disabled && (el.IsLiquid || el.IsGas) && el.HasTag(GameTags.Liquid) | el.HasTag(GameTags.Breathable) | el.HasTag(GameTags.Unbreathable) && !el.HasTag(GameTags.HideFromSpawnTool); return ok; }
+            ok = id != null && (el == null || !el.disabled) && go.GetComponent<Pickupable>() != null && go.GetComponent<PrimaryElement>() != null
                 && Filters.Any(f => id.HasTag(f)) && !Excluded.Any(f => id.HasTag(f)) && !id.HasTag(GameTags.DeprecatedContent);
             if (known.Count < 5000) known[tag] = ok;
             return ok;
@@ -51,6 +59,8 @@ namespace Intercolonial.Buildings
             foreach (var w in wanted)
             {
                 float left = w.Amount;
+                if (Sort(w.Tag) == 3) { var work = Works.Find(g => g.Tag == w.Tag); if (work == null) { Return(taken); return null; } Works.Remove(work); taken.Add(work); continue; }
+                if (Sort(w.Tag) != 0) { Pump(w, taken); continue; }
                 foreach (var pe in Items().Where(p => p.PrefabID().Name == w.Tag).ToList())
                 {
                     if (left <= 0.0005f) break;
@@ -64,7 +74,7 @@ namespace Intercolonial.Buildings
                     Util.KDestroyGameObject(piece.gameObject);
                     if (storage != null) storage.Trigger((int)GameHashes.OnStorageChange, null);
                 }
-                if (left > 0.01f + w.Amount * 0.0001f) { Mod.Log("Faltou " + left + " de " + w.Tag + " ao embarcar."); Put(taken); return null; }
+                if (left > 0.01f + w.Amount * 0.0001f) { Mod.Log("Faltou " + left + " de " + w.Tag + " ao embarcar."); Return(taken); return null; }
             }
             return taken;
         }
@@ -85,35 +95,117 @@ namespace Intercolonial.Buildings
             o.Amount = all; o.Germs += g.Germs;
         }
 
-        /// <summary>A carga chega ao lado da doca; sem doca, ao lado da central.</summary>
-        public static GameObject Landing => CargoDock.All.Count > 0 ? CargoDock.All[0].gameObject : IntercolonialHub.Instance?.gameObject;
+        /// <summary>Sem ruído nem festa: a carga nem chegou a sair. Sem doca, ou com ela cheia, fica ao lado; líquido e gás sem tanque esperam por um.</summary>
+        public List<Good> Return(List<Good> goods)
+        {
+            var left = new List<Good>();
+            foreach (var g in goods)
+            {
+                if (Sort(g.Tag) == 3) { Works.Add(g); continue; }
+                if (Sort(g.Tag) is int kind && kind != 0)
+                {
+                    // Volta ao tanque de onde saiu mesmo que ele já tenha enchido de novo.
+                    var tank = PipeDock.All(kind).OrderByDescending(d => d.storage.RemainingCapacity()).FirstOrDefault();
+                    if (tank != null) Pour(tank.storage, g, g.Amount); else left.Add(g);
+                    continue;
+                }
+                var dock = CargoDock.All.FirstOrDefault(d => d.storage.RemainingCapacity() >= Mass(g));
+                if (dock == null) { left.Add(g); continue; }
+                foreach (var go in Make(g, dock.transform.GetPosition())) dock.storage.Store(go, true);
+            }
+            return left.Count > 0 ? Put(left) : null;
+        }
 
-        public void Put(List<Good> goods)
+        static float Mass(Good g) => ByMass(g.Tag) ? g.Amount : g.Amount * Assets.GetPrefab(g.Tag).GetComponent<PrimaryElement>().MassPerUnit;
+
+        /// <summary>Cria os itens com a temperatura, os germes e o frescor que tinham.</summary>
+        static List<GameObject> Make(Good g, Vector3 pos)
+        {
+            var made = new List<GameObject>();
+            byte germ = g.Germ == "" ? byte.MaxValue : Db.Get().Diseases.GetIndex(new HashedString(g.Germ));
+            int germs = germ == byte.MaxValue ? 0 : Mathf.Max(0, g.Germs);
+            var el = ElementLoader.GetElement(g.Tag);
+            if (el != null) { var ore = el.substance.SpawnResource(pos, g.Amount, g.Temp, germ, germs, true); if (ore != null) made.Add(ore); return made; }
+            // O que o jogo não empilha precisa chegar em objetos separados: cada um é usado inteiro.
+            for (float left = g.Amount, one = Assets.GetPrefab(g.Tag).GetComponent<EntitySplitter>() != null ? g.Amount : 1; left > 0.001f; left -= one)
+            {
+                var go = GameUtil.KInstantiate(Assets.GetPrefab(g.Tag), pos, Grid.SceneLayer.Ore);
+                var pe = go.GetComponent<PrimaryElement>();
+                pe.Units = Mathf.Min(one, left); pe.Temperature = g.Temp;
+                go.SetActive(true); made.Add(go);
+                if (germs > 0) pe.AddDisease(germ, Mathf.CeilToInt(germs * pe.Units / g.Amount), "Intercolonial");
+                var rot = go.GetSMI<Rottable.Instance>();
+                if (rot != null && g.Rot >= 0) rot.RotValue = Mathf.Min(g.Rot, rot.def.spoilTime);
+            }
+            return made;
+        }
+
+        /// <summary>A carga chega ao lado da doca; sem doca, ao lado da central.</summary>
+        public static GameObject Landing => CargoDock.Next != null ? CargoDock.Next.gameObject : IntercolonialHub.Instance?.gameObject;
+
+        static readonly HashSet<Good> waiting = new HashSet<Good>();
+        /// <summary>Onde olhar quando essa carga chega.</summary>
+        public static GameObject Where(List<Good> goods)
+        {
+            var g = goods.FirstOrDefault(); if (g == null) return null; int kind = Instance.Sort(g.Tag);
+            return kind == 3 ? IntercolonialHub.Instance?.gameObject : kind == 0 ? Landing : Dock.Receiving(PipeDock.All(kind)).FirstOrDefault()?.gameObject;
+        }
+
+        /// <summary>Líquidos e gases entram no tanque de saída das docas certas, até onde couber. Devolve o que ficou esperando.</summary>
+        public List<Good> Put(List<Good> goods)
+        {
+            var rest = new List<Good>(); var solid = goods.Where(g => Sort(g.Tag) == 0).ToList();
+            foreach (var g in goods.Where(g => Sort(g.Tag) != 0))
+            {
+                if (Sort(g.Tag) == 3) { g.Amount = 1; Arts.Learn(g); Works.Add(g); continue; } // vai para a Central
+                float left = g.Amount; bool drip = waiting.Contains(g); // o resto de uma carga entrando aos poucos não é outra chegada
+                foreach (var d in Dock.Receiving(PipeDock.All(Sort(g.Tag))))
+                {
+                    float n = Mathf.Min(left, d.inbox.RemainingCapacity()); if (n < 0.01f && n < left) continue;
+                    Pour(d.inbox, g, n); left -= n; if (!drip) d.Arrived();
+                    PopFXManager.Instance.SpawnFX(PopFXManager.Instance.sprite_Resource, L.T("{0} de {1}", Quantity(g.Tag, n), Name(g.Tag)), d.transform, Vector3.up, 4f);
+                    if (left < 0.0005f) break;
+                }
+                if (left >= 0.0005f) rest.Add(Part(g, left));
+            }
+            waiting.RemoveWhere(goods.Contains); waiting.UnionWith(rest);
+            if (solid.Count > 0) Toss(solid);
+            return rest;
+        }
+
+        static Good Part(Good g, float amount) => new Good { Tag = g.Tag, Amount = amount, Temp = g.Temp, Rot = g.Rot, Germ = g.Germ, Germs = Mathf.RoundToInt(g.Germs * (amount / g.Amount)) };
+
+        static void Pour(Storage to, Good g, float amount)
+        {
+            var e = ElementLoader.GetElement(g.Tag); var p = Part(g, amount);
+            byte germ = g.Germ == "" ? byte.MaxValue : Db.Get().Diseases.GetIndex(new HashedString(g.Germ)); int germs = germ == byte.MaxValue ? 0 : Mathf.Max(0, p.Germs);
+            if (e.IsLiquid) to.AddLiquid(e.id, amount, g.Temp, germ, germs); else to.AddGasChunk(e.id, amount, g.Temp, germ, germs, false);
+        }
+
+        /// <summary>Tira líquido ou gás dos tanques de envio.</summary>
+        static void Pump(Good w, List<Good> taken)
+        {
+            float left = w.Amount;
+            foreach (var d in PipeDock.All(Instance.Sort(w.Tag)))
+            {
+                if (left <= 0.0005f) break;
+                float n = Mathf.Min(left, d.storage.GetMassAvailable(w.Tag)); if (n <= 0) continue;
+                d.storage.ConsumeAndGetDisease(w.Tag, n, out float got, out var sick, out float temp);
+                left -= got; if (got <= 0) continue;
+                Merge(taken, new Good { Tag = w.Tag, Amount = got, Temp = temp, Germ = sick.idx == byte.MaxValue ? "" : Db.Get().Diseases[sick.idx].Id, Germs = sick.idx == byte.MaxValue ? 0 : sick.count });
+            }
+        }
+
+        void Toss(List<Good> goods)
         {
             var at = Landing;
             var dock = at.GetComponent<CargoDock>();
             // O tubo da doca aponta para a direita. Com parede ali, a carga cai no próprio lugar.
             int cell = Grid.PosToCell(at); bool side = dock != null && Grid.IsValidCell(Grid.CellRight(cell)) && !Grid.Solid[Grid.CellRight(cell)];
-            dock?.Spit(); int count = 0;
+            dock?.Arrived(); int count = 0;
             foreach (var g in goods)
             {
-                var pos = Grid.CellToPosCBC(cell, Grid.SceneLayer.Ore) + new Vector3(side ? 0.6f : 0, 0.5f);
-                byte germ = g.Germ == "" ? byte.MaxValue : Db.Get().Diseases.GetIndex(new HashedString(g.Germ));
-                int germs = germ == byte.MaxValue ? 0 : Mathf.Max(0, g.Germs);
-                var el = ElementLoader.GetElement(g.Tag);
-                if (el != null) Toss(el.substance.SpawnResource(pos, g.Amount, g.Temp, germ, germs), side, count++);
-                // O que o jogo não empilha precisa chegar em objetos separados: cada um é usado inteiro.
-                else for (float left = g.Amount, one = Assets.GetPrefab(g.Tag).GetComponent<EntitySplitter>() != null ? g.Amount : 1; left > 0.001f; left -= one)
-                {
-                    var go = GameUtil.KInstantiate(Assets.GetPrefab(g.Tag), pos, Grid.SceneLayer.Ore);
-                    var pe = go.GetComponent<PrimaryElement>();
-                    pe.Units = Mathf.Min(one, left); pe.Temperature = g.Temp;
-                    go.SetActive(true);
-                    Toss(go, side, count++);
-                    if (germs > 0) pe.AddDisease(germ, Mathf.CeilToInt(germs * pe.Units / g.Amount), "Intercolonial");
-                    var rot = go.GetSMI<Rottable.Instance>();
-                    if (rot != null && g.Rot >= 0) rot.RotValue = Mathf.Min(g.Rot, rot.def.spoilTime);
-                }
+                foreach (var go in Make(g, Grid.CellToPosCBC(cell, Grid.SceneLayer.Ore) + new Vector3(side ? 0.6f : 0, 0.5f))) Toss(go, side, count++);
                 PopFXManager.Instance.SpawnFX(PopFXManager.Instance.sprite_Resource, Show(g), at.transform, Vector3.up, 4f);
             }
         }
@@ -126,9 +218,9 @@ namespace Intercolonial.Buildings
             GameComps.Fallers.Add(go, new Vector2(1.2f + n % 4 * 0.5f, 2.5f));
         }
 
-        public static string Name(string tag) => STRINGS.UI.StripLinkFormatting(Assets.GetPrefab(tag).GetProperName());
-        public static string Quantity(string tag, float n) => ByMass(tag) ? GameUtil.GetFormattedMass(n) : n.ToString("0.#") + " un.";
-        public static string Show(Good g) => Quantity(g.Tag, g.Amount) + " de " + Name(g.Tag);
-        public static string Show(List<Good> l) => l.Count == 0 ? "nada" : string.Join(", ", l.GroupBy(g => g.Tag).Select(x => Quantity(x.Key, x.Sum(g => g.Amount)) + " de " + Name(x.Key)));
+        public static string Name(string tag) => Arts.Is(tag) ? Arts.Name(tag) : STRINGS.UI.StripLinkFormatting(Assets.GetPrefab(tag).GetProperName());
+        public static string Quantity(string tag, float n) => Arts.Is(tag) ? L.T("1 obra") : ByMass(tag) ? GameUtil.GetFormattedMass(n) : L.T("{0} un.", n.ToString("0.#"));
+        public static string Show(Good g) => Arts.Is(g.Tag) ? Name(g.Tag) : L.T("{0} de {1}", Quantity(g.Tag, g.Amount), Name(g.Tag));
+        public static string Show(List<Good> l) => l.Count == 0 ? L.T("nada") : string.Join(", ", l.GroupBy(g => g.Tag).Select(x => Show(new Good { Tag = x.Key, Amount = x.Sum(g => g.Amount) })));
     }
 }

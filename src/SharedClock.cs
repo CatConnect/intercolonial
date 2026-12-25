@@ -51,7 +51,7 @@ namespace Intercolonial
             if (s.GroupTime - Time > 15)
             {
                 offset = s.GroupTime - GameClock.Instance.GetTime();
-                Buildings.IntercolonialHub.Instance?.Notify("clock", "Os outros seguiram sem esperar", "Seu jogo ficou parado por um tempo. Sua colônia continua de onde estava.", NotificationType.Neutral, true);
+                Buildings.IntercolonialHub.Instance?.Notify("clock", L.T("Os outros seguiram sem esperar"), L.T("Seu jogo ficou parado por um tempo. Sua colônia continua de onde estava."), NotificationType.Neutral, true);
             }
 
             applying = true;
@@ -105,10 +105,10 @@ namespace Intercolonial
         {
             string who = Short(s.NameOf(s.WaitingFor));
             bool me = s.WaitingFor == Mod.Room.LocalId;
-            if (s.Waiting == Wait.Entering) return "Esperando " + who + " entrar. Aperte play para começar assim mesmo.";
-            if (s.ClockPaused) return !s.Players.Exists(p => p.Id == s.PausedBy) ? "Pausado para todos" : s.PausedBy == Mod.Room.LocalId ? "Você pausou para todos" : "Pausado por " + Short(s.NameOf(s.PausedBy));
-            if (s.Waiting == Wait.Menu) return me ? "Os outros esperam você voltar ao jogo" : who + (s.CanSkipMenu ? " está com o jogo parado. Aperte play para seguir assim mesmo." : " está com o jogo parado");
-            return s.Waiting == Wait.Slow && !me ? "Esperando o jogo de " + who : "";
+            if (s.Waiting == Wait.Entering) return L.T("Esperando {0} entrar. Aperte play para começar assim mesmo.", who);
+            if (s.ClockPaused) return !s.Players.Exists(p => p.Id == s.PausedBy) ? L.T("Pausado para todos") : s.PausedBy == Mod.Room.LocalId ? L.T("Você pausou para todos") : L.T("Pausado por {0}", Short(s.NameOf(s.PausedBy)));
+            if (s.Waiting == Wait.Menu) return me ? L.T("Os outros esperam você voltar ao jogo") : who + (s.CanSkipMenu ? L.T(" está com o jogo parado. Aperte play para seguir assim mesmo.") : L.T(" está com o jogo parado"));
+            return s.Waiting == Wait.Slow && !me ? L.T("Esperando o jogo de {0}", who) : "";
         }
 
         [HarmonyPatch(typeof(SpeedControlScreen), nameof(SpeedControlScreen.TogglePause))]

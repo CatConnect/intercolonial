@@ -32,6 +32,11 @@ namespace Intercolonial.Dev
                     if (IntercolonialHub.Instance != null) o += " central=" + SoundEvent.GetCameraScaledPosition(IntercolonialHub.Instance.transform.GetPosition());
                     return o; }
                 case "hide-generators": foreach (var g in Object.FindObjectsOfType<DevGenerator>()) g.GetComponent<KBatchedAnimController>().Offset = new Vector3(0, 500, 0); return null;
+                case "preview": return Preview();
+                case "contracts": return string.Join(" / ", IntercolonialHub.Instance.Trading.Contracts.Select(c => (c.Mine ? "meu " : "") + DockStock.Show(c.Give) + " por " + DockStock.Show(c.Get) + " faltam " + c.Left + (c.Lack ? " PARADO" : "") + " espera " + c.Wait.ToString("0"))) + " | bot " + string.Join("/", Bot.T.Contracts.Select(c => c.Left + (c.Lack ? " PARADO" : "")));
+                case "skip": foreach (var t in new[] { IntercolonialHub.Instance.Trading, Bot.T }) t.Travel(double.Parse(arg)); return null; // tempo de viagem, sem esperar
+                case "ledger": { var t = IntercolonialHub.Instance.Trading; if (arg == "keep") { kept = t.Save(); return null; } t.Load(kept); return null; } // como se só este jogo tivesse voltado um save
+                case "diagnosis": return Mod.Diagnosis().Replace("\n", " // ");
                 case "nohover": { var g = HoverTextScreen.Instance.gameObject; (g.GetComponent<CanvasGroup>() ?? g.AddComponent<CanvasGroup>()).alpha = 0; return null; }
                 case "plan": PlanScreen.Instance.CopyBuildingOrder(Assets.GetBuildingDef(arg), "DEFAULT_FACADE"); return null;
                 case "deselect": SelectTool.Instance.Select(null); return null;
@@ -46,6 +51,11 @@ namespace Intercolonial.Dev
                 case "camera": { var c = arg.Split(' '); CameraController.Instance.SetTargetPos(IntercolonialHub.Instance.transform.position + new Vector3(float.Parse(c[1]), 1), float.Parse(c[0]), false); return null; }
                 case "techs": return "comercio=" + Db.Get().Techs.Get(TradeTech.Trade).IsComplete() + " frete=" + TradeTech.FastFreight;
                 case "destroy-dock": CargoDock.All[0].GetComponent<Deconstructable>().ForceDestroyAndGetMaterials(); return null;
+                case "fill": { var a = arg.Split(' '); int k = DockStock.Instance.Sort(a[0]); var e = ElementLoader.GetElement(a[0]); var t = PipeDock.All(k)[0].storage; if (k == 1) t.AddLiquid(e.id, float.Parse(a[1]), 300, byte.MaxValue, 0); else t.AddGasChunk(e.id, float.Parse(a[1]), 300, byte.MaxValue, 0, false); return null; }
+                case "sprites": return string.Join(" ", Assets.Sprites.Values.Where(v => v != null).Select(v => v.name).Distinct().Where(k => k.IndexOf(arg, System.StringComparison.OrdinalIgnoreCase) >= 0));
+                case "tanks": return string.Join(" | ", PipeDock.All(1).Concat(PipeDock.All(2)).Select(d => "envio " + string.Join(",", d.storage.items.Select(i => i.PrefabID() + " " + i.GetComponent<PrimaryElement>().Mass.ToString("0.##"))) + " chegou " + string.Join(",", d.inbox.items.Select(i => i.PrefabID() + " " + i.GetComponent<PrimaryElement>().Mass.ToString("0.##"))))) + " | esperando " + IntercolonialHub.Instance.Trading.Deals.Where(d => d.Rest != null).Sum(d => d.Rest.Sum(g => g.Amount)) + " | sinais " + string.Join(" ", Object.FindObjectsOfType<LogicPorts>().Where(l => l.GetComponent<Dock>() != null || l.GetComponent<IntercolonialHub>() != null).Select(l => l.name + ":" + string.Join(",", l.outputPortInfo.Select(o => l.GetOutputValue(o.id)))));
+                case "join-pipe": { var d = PipeDock.All(1)[0]; int c = Grid.PosToCell(d); foreach (var x in new[] { (c, UtilityConnections.Left), (c - 1, UtilityConnections.Right) }) { var v = Grid.Objects[x.Item1, (int)ObjectLayer.LiquidConduit].GetComponent<KAnimGraphTileVisualizer>(); v.UpdateConnections(x.Item2); v.Refresh(); } return null; }
+                case "select-pipe": SelectTool.Instance.Select(PipeDock.All(int.Parse(arg))[0].GetComponent<KSelectable>()); return null;
                 case "docks": return string.Join(" | ", CargoDock.All.Select(d => string.Join(", ", d.storage.items.Select(i => i.PrefabID() + " " + i.GetComponent<PrimaryElement>().Mass.ToString("0.##")))));
                 case "filter": foreach (var d in CargoDock.All) d.GetComponent<TreeFilterable>().AddTagToFilter(arg); return null;
                 case "drop": { var a = arg.Split(' '); return Drop(a[0], float.Parse(a[1])); }
@@ -93,9 +103,51 @@ namespace Intercolonial.Dev
                     foreach (var f in Resources.FindObjectsOfTypeAll<KInputTextField>()) if (f.isActiveAndEnabled && f.isFocused) { f.ProcessEvent(new Event { type = EventType.KeyDown, character = arg[0], keyCode = KeyCode.None }); f.ForceLabelUpdate(); return f.name + " = " + f.text; }
                     return "NENHUM CAMPO EM FOCO"; }
                 case "typing": foreach (var f in Resources.FindObjectsOfTypeAll<KInputTextField>()) if (f.isActiveAndEnabled && f.name == "ChatField") { if (arg != "") f.text = arg; return "texto=" + f.text + " foco=" + f.isFocused; } return "NÃO ACHEI";
+                case "accept": { var t = IntercolonialHub.Instance.Trading; return string.Join(" / ", t.Deals.Where(d => d.State == Core.DealState.Open && !d.Mine).ToList().Select(d => t.Accept(d) ?? "ok")); }
+                case "need": IntercolonialHub.DevNeed = int.Parse(arg); return null;
+                case "english": { bool en = arg != "off"; Core.L.Portuguese = () => !en; return null; }
+                case "proxies": { string P(Core.Trading t) => string.Join(" ", t.Proxies.Select(x => "restam " + x.Trips + " feitas " + x.Done + " guarda " + DockStock.Show(x.Held) + " devo " + DockStock.Show(x.Owed))); return "aqui: " + P(IntercolonialHub.Instance.Trading) + " | bot: " + P(Bot.T) + " | deixei " + string.Join(",", IntercolonialHub.Instance.Trading.Contracts.Select(c => IntercolonialHub.Instance.Trading.Entrusted(c))); }
+                case "lan-leave": Mod.Room.Leave(); return null;
+                case "lan-join": Mod.Room.JoinLan(arg); return null;
+                case "lan": { var s = Mod.Room.Session; if (arg == "id") return Mod.Room.LocalId.ToString(); return s.State + " anfitriao=" + s.NameOf(s.HostId) + " eu=" + (s.HostId == Mod.Room.LocalId) + " partida=" + s.MatchId % 1000 + " mundo=" + s.World + " relogio=" + s.ClockPaused + "/" + s.ClockSpeed + "/" + s.GroupTime.ToString("0") + " jogadores=" + string.Join(",", s.Players.Select(p => p.Name + "@" + (p.Address == "" ? "-" : "ip") + "/" + p.Place)) + " aviso=" + Mod.Room.Status + " | " + string.Join(" / ", s.Log.Skip(System.Math.Max(0, s.Log.Count - 4)).Select(l => l.Text)); }
+                case "newday": GameClock.Instance.Trigger((int)GameHashes.NewDay); return "edição " + IntercolonialHub.Instance.Edition;
+                case "wipe": { foreach (var x in Object.FindObjectsOfType<ArtSignature>()) if (x.GetComponent<Artable>().CurrentStage != "Default") { string was = x.Text; if (arg == "deconstruct") x.GetComponent<Deconstructable>().ForceDestroyAndGetMaterials(); else x.GetComponent<Artable>().SetDefault(); return was + " -> '" + x.Text + "'"; } return "nenhuma"; }
+                case "chores": return "tarefas de papo: " + GlobalChoreProvider.Instance.choreWorldMap.Values.SelectMany(l => l).Count(c => c.target is RadioChat) + " / " + Components.LiveMinionIdentities.Items.Count;
+                case "chat-reset": foreach (var m in Components.LiveMinionIdentities.Items) { var e = m.GetComponent<Klei.AI.Effects>(); e.Remove(RadioChat.Effect); e.Remove(RadioChat.Tired); } return null;
+                case "chat-stop": { var r = IntercolonialHub.Instance.GetComponent<RadioChat>(); if (r.worker == null) return "ninguém"; r.StopWork(r.worker, true); return "interrompido"; }
+                case "publish": IntercolonialHub.Instance.Publish(1); return null;
+                case "newspaper": UI.Newspaper.Open(); return null;
+                case "leisure": foreach (var s in ScheduleManager.Instance.GetSchedules()) for (int i = 0; i < 24; i++) s.SetBlockGroup(i, Db.Get().ScheduleGroups.Recreation); return null;
+                case "radio": { var r = IntercolonialHub.Instance.GetComponent<RadioChat>(); return "usando=" + (r.worker == null ? "-" : r.worker.GetProperName()) + " tarefa=" + (HarmonyLib.Traverse.Create(r).Field("chore").GetValue() != null) + " efeitos=" + string.Join(",", Components.LiveMinionIdentities.Items.Select(m => m.GetProperName() + ":" + m.GetComponent<Klei.AI.Effects>().HasEffect(RadioChat.Effect))); }
+                case "canvases": { // duas telas: uma pintada por alguém daqui, outra vazia
+                    int from = Grid.OffsetCell(Grid.PosToCell(CargoDock.All[0]), 1, 0); int n = 0;
+                    foreach (int x in new[] { 0, 6 }) { var g = Assets.GetBuildingDef("Canvas").Build(Grid.OffsetCell(from, x, 3), Orientation.Neutral, null, new[] { SimHashes.IronOre.CreateTag(), new Tag("BasicFabric") }, 293f, false); if (n++ == 0) { g.GetComponent<Artable>().SetStage("Canvas_Good", true); g.GetComponent<ArtSignature>().Set("Meep|Meteoro Irônico", false); } }
+                    return null; }
+                case "select-canvas": SelectTool.Instance.Select(Object.FindObjectsOfType<ArtSignature>().OrderBy(x => x.transform.position.x).ElementAt(int.Parse(arg)).GetComponent<KSelectable>()); return null;
+                case "arts": return string.Join(" | ", IntercolonialHub.Instance.Arts.Select(g => g.Tag + " " + g.Germ));
                 case "bot": return BotCmd(arg);
                 default: return "comando desconhecido";
             }
+        }
+
+        /// <summary>Abre uma sala à direita da base com as docas de líquidos e gases, um ralo na saída e uma estação de pesquisa.</summary>
+        static string Preview()
+        {
+            int from = Grid.OffsetCell(Grid.PosToCell(CargoDock.All[0]), 1, 0); string said = "";
+            for (int x = 0; x < 15; x++)
+                for (int y = -1; y < 5; y++)
+                {
+                    int c = Grid.OffsetCell(from, x, y);
+                    for (int l = 0; l < (int)ObjectLayer.NumLayers; l++) { var o = Grid.Objects[c, l]; if (o != null && o.GetComponent<Building>() != null && o.GetComponent<DevGenerator>() == null && l != (int)ObjectLayer.Wire) o.DeleteObject(); }
+                    SimMessages.ReplaceElement(c, y < 0 ? SimHashes.SandStone : SimHashes.Oxygen, CellEventLogger.Instance.DebugTool, y < 0 ? 1000 : 1.6f, 295f);
+                    Grid.Visible[c] = 255;
+                }
+            var ore = SimHashes.IronOre.CreateTag();
+            for (int x = 0; x < 15; x++) Assets.GetBuildingDef("Tile").Build(Grid.OffsetCell(from, x, -1), Orientation.Neutral, null, new[] { SimHashes.SandStone.CreateTag() }, 293f, false);
+            void Put(string id, int x, SimHashes of) => Assets.GetBuildingDef(id).Build(Grid.OffsetCell(from, x, 0), Orientation.Neutral, null, new[] { of.CreateTag() }, 293f, false);
+            Put(LiquidDockConfig.ID, 3, SimHashes.IronOre); Put(GasDockConfig.ID, 8, SimHashes.IronOre); Put("ResearchCenter", 12, SimHashes.IronOre);
+            Put("LiquidConduit", 3, SimHashes.SandStone); Put("LiquidConduit", 2, SimHashes.SandStone); Put("LiquidVent", 2, SimHashes.IronOre);
+            return said;
         }
 
         static string BuildNear(string id)
@@ -141,6 +193,8 @@ namespace Intercolonial.Dev
                 case "join": Bot.Start(false); return null;
                 case "host": Bot.Start(true); return null;
                 case "leave": Bot.Stop(); return null;
+                case "back": Bot.Back(); return null;
+                case "entrust": { var c = Bot.T.Contracts[0]; return Bot.T.Entrust(c, int.Parse(a)); }
                 case "say": return Bot.S.Say(a) ? null : "ninguém ouviu";
                 case "start": Bot.S.StartMatch(Match.NewId(), true, a); return null;
                 case "ongoing": Bot.S.StartMatch(Match.NewId(), false); return null;
@@ -152,6 +206,16 @@ namespace Intercolonial.Dev
                 case "points": return string.Join(",", Bot.Points) + " | host: " + string.Join(",", Bot.S.HostPoints);
                 case "mute": Bot.Mute = a != "off"; return null;
                 case "stock": { var p = a.Split(' '); Bot.Goods.Have[p[0]] = float.Parse(p[1]); return null; }
+                case "rewind": Bot.Rewind(); return null;
+                case "repeat": { var p = a.Split(' '); return Bot.T.Propose(Mod.Room.LocalId, "Cemitério", new System.Collections.Generic.List<Core.Good> { new Core.Good { Tag = p[0], Amount = float.Parse(p[1]) } }, new System.Collections.Generic.List<Core.Good> { new Core.Good { Tag = p[2], Amount = float.Parse(p[3]) } }, int.Parse(p[4])); }
+                case "seek": { var p = a.Split(' '); return Bot.T.Seek(new System.Collections.Generic.List<Core.Good> { new Core.Good { Tag = p[0], Amount = float.Parse(p[1]) } }, new System.Collections.Generic.List<Core.Good> { new Core.Good { Tag = p[2], Amount = float.Parse(p[3]) } }); }
+                case "sos": return a == "off" ? Off() : Bot.T.CallSos(int.Parse(a)); string Off() { Bot.T.StopSos(); return null; }
+                case "rescue": { var p = a.Split(' '); return Bot.T.Rescue(Mod.Room.LocalId, "Cemitério", new System.Collections.Generic.List<Core.Good> { new Core.Good { Tag = p[0], Amount = float.Parse(p[1]) } }); }
+                case "gift": { var p = a.Split(new[] { ' ' }, 3); return Bot.T.Propose(Mod.Room.LocalId, "Cemitério", new System.Collections.Generic.List<Core.Good> { new Core.Good { Tag = p[0], Amount = float.Parse(p[1]) } }, new System.Collections.Generic.List<Core.Good>(), 1, p[2], true); }
+                case "art": Bot.Shop.Sign = "Marie|Toca do Norte"; Bot.Goods.Have["arte/Canvas/" + a + "/77"] = 1; return null;
+                case "hail": Bot.T.Hail(); return null;
+                case "answer": return Bot.T.Answer(Mod.Room.LocalId, "");
+                case "settle": return Bot.T.Settle(Mod.Room.LocalId);
                 case "goods": return string.Join(", ", Bot.Goods.Have.Select(h => h.Key + " " + h.Value.ToString("0.##"))) + " | " + string.Join(", ", Bot.T.Deals.Select(d => d.State + (d.Mine ? "(minha)" : "")));
                 case "offer": { var p = a.Split(' '); return Bot.T.Propose(Mod.Room.LocalId, "Cemitério", p[1] == "0" ? new System.Collections.Generic.List<Core.Good>() : new System.Collections.Generic.List<Core.Good> { new Core.Good { Tag = p[0], Amount = float.Parse(p[1]) } }, p[3] == "0" ? new System.Collections.Generic.List<Core.Good>() : new System.Collections.Generic.List<Core.Good> { new Core.Good { Tag = p[2], Amount = float.Parse(p[3]) } }); }
                 case "accept": { var d = Bot.T.Deals.FindLast(x => x.State == Core.DealState.Open && !x.Mine); return d == null ? "nada para aceitar" : Bot.T.Accept(d); }
@@ -166,7 +230,7 @@ namespace Intercolonial.Dev
         }
 
         // Gerador de desenvolvimento do próprio jogo, encostado na central.
-        static FMOD.Studio.EventInstance heard;
+        static FMOD.Studio.EventInstance heard; static byte[] kept;
         static string Power(bool on)
         {
             var hub = IntercolonialHub.Instance;

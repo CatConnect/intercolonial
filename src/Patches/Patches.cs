@@ -1,3 +1,4 @@
+using Intercolonial.Core;
 using System.Collections.Generic;
 using HarmonyLib;
 using Intercolonial.Buildings;
@@ -11,11 +12,18 @@ namespace Intercolonial.Patches
     {
         static void Prefix()
         {
-            Add(IntercolonialHubConfig.ID, "Central Intercolonial", "Alguém lá fora também está cavando no escuro. Talvez queira conversar.",
-                "Procura outras colônias e permite falar com elas. Precisa de energia para funcionar.");
-            Add(CargoDockConfig.ID, "Doca de Carga", "Tudo o que entra aqui já tem um destino em mente.",
-                "Guarda o que a colônia separou para trocar. Os duplicantes enchem a doca, mas não tiram nada dela, nem comida. Marque só o que pode sair; desmarcar devolve o item ao chão. As outras colônias veem o que está nela, e as cargas chegam ao lado.");
+            Add(IntercolonialHubConfig.ID, L.T("Central Intercolonial"), L.T("Alguém lá fora também está cavando no escuro. Talvez queira conversar."),
+                L.T("Procura outras colônias e permite falar com elas. Precisa de energia para funcionar."));
+            Add(CargoDockConfig.ID, L.T("Doca de Carga"), L.T("Tudo o que entra aqui já tem um destino em mente."),
+                L.T("Guarda o que a colônia separou para trocar. Os duplicantes enchem a doca, mas não tiram nada dela, nem comida. Marque só o que pode sair; desmarcar devolve o item ao chão. As outras colônias veem o que está nela, e as cargas chegam ao lado."));
+            Add(LiquidDockConfig.ID, L.T("Doca de Líquidos"), L.T("Dois tanques e uma regra: ninguém bebe da encomenda."),
+                L.T("O cano de entrada enche o tanque do que pode ser trocado. O que chega de outras colônias sai pelo cano de saída. Só quem tem uma destas recebe líquidos."));
+            Add(GasDockConfig.ID, L.T("Doca de Gases"), L.T("Garantimos a entrega. O cheiro é por conta do remetente."),
+                L.T("O cano de entrada enche o tanque do que pode ser trocado. O que chega de outras colônias sai pelo cano de saída. Só quem tem uma destas recebe gases."));
+            Dock.Texts();
             ModUtil.AddBuildingToPlanScreen("Base", CargoDockConfig.ID, "storage", StorageLockerSmartConfig.ID);
+            ModUtil.AddBuildingToPlanScreen("Base", LiquidDockConfig.ID, "storage", CargoDockConfig.ID);
+            ModUtil.AddBuildingToPlanScreen("Base", GasDockConfig.ID, "storage", LiquidDockConfig.ID);
         }
 
         static void Add(string id, string name, string desc, string effect)
@@ -51,7 +59,7 @@ namespace Intercolonial.Patches
             img.colorStyleSetting = ___normalButtonStyle;
             img.ApplyColorStyleSetting();
             var t = b.GetComponentInChildren<LocText>();
-            t.text = "MULTIJOGADOR";
+            t.text = L.T("MULTIJOGADOR");
             t.fontSize = 22;
             b.transform.SetSiblingIndex(___Button_NewGame.transform.GetSiblingIndex() + 2);
         }
@@ -66,7 +74,7 @@ namespace Intercolonial.Patches
             if (Mod.Room == null) return;
             var l = new List<KButtonMenu.ButtonInfo>(___buttons);
             int at = l.FindIndex(b => b.text == (string)STRINGS.UI.FRONTEND.PAUSE_SCREEN.OPTIONS);
-            l.Insert(at < 0 ? 1 : at, new KButtonMenu.ButtonInfo("Multijogador", GameVersion.NoKey, RoomScreen.Open));
+            l.Insert(at < 0 ? 1 : at, new KButtonMenu.ButtonInfo(L.T("Multijogador"), GameVersion.NoKey, RoomScreen.Open));
             ___buttons = l;
         }
     }

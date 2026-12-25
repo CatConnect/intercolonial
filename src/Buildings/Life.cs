@@ -1,3 +1,4 @@
+using Intercolonial.Core;
 using UnityEngine;
 
 namespace Intercolonial.Buildings
@@ -14,15 +15,24 @@ namespace Intercolonial.Buildings
             return s;
         }
 
+        static StatusItem inbox, full, signed;
+        public static StatusItem Signed => signed ?? (signed = Make("Signed", o => ((ArtSignature)o).Text, o => L.T("A assinatura acompanha a obra quando ela muda de colônia.")));
+        public static StatusItem Inbox => inbox ?? (inbox = Make("Inbox",
+            o => L.T("Carga para retirar: {0}", GameUtil.GetFormattedMass(((PipeDock)o).inbox.MassStored())),
+            o => L.T("O que chegou de outra colônia sai pelo cano de saída desta doca.\n\n{0}", string.Join("\n", System.Linq.Enumerable.Select(System.Linq.Enumerable.Where(((PipeDock)o).inbox.items, i => i != null), i => i.GetProperName() + ": " + GameUtil.GetFormattedMass(i.GetComponent<PrimaryElement>().Mass))))));
+        public static StatusItem Full => full ?? (full = Make("Full",
+            o => L.T("Uma carga espera espaço"),
+            o => L.T("A carga já chegou, mas o tanque de recebimento está cheio. Ligue o cano de saída: ela entra sozinha assim que couber.")));
+
         public static StatusItem Search => search ?? (search = Make("Search",
-            o => "Procurando sinais: " + Mathf.FloorToInt(((IntercolonialHub)o).Progress * 100) + "%",
-            o => "Esta central está ouvindo o espaço sozinha. Leva meio ciclo com energia, uma vez só. Se a energia faltar, ela continua de onde parou."));
+            o => L.T("Procurando sinais: {0}%", Mathf.FloorToInt(((IntercolonialHub)o).Progress * 100)),
+            o => L.T("Esta central está ouvindo o espaço sozinha. Leva meio ciclo com energia, uma vez só. Se a energia faltar, ela continua de onde parou.")));
         public static StatusItem Contact => contact ?? (contact = Make("Contact",
-            o => { int n = ((IntercolonialHub)o).Contacts; return n == 0 ? "Ouvindo o espaço" : n == 1 ? "Em contato com 1 colônia" : "Em contato com " + n + " colônias"; },
-            o => ((IntercolonialHub)o).Contacts == 0 ? "Ninguém responde agora. Colônias novas aparecem sozinhas quando ligarem a central delas." : "Clique na central para conversar e trocar."));
+            o => { int n = ((IntercolonialHub)o).Contacts; return n == 0 ? L.T("Ouvindo o espaço") : n == 1 ? L.T("Em contato com 1 colônia") : L.T("Em contato com {0} colônias", n); },
+            o => ((IntercolonialHub)o).Contacts == 0 ? L.T("Ninguém responde agora. Colônias novas aparecem sozinhas quando ligarem a central delas.") : L.T("Clique na central para conversar e trocar.")));
         public static StatusItem Coming => coming ?? (coming = Make("Coming",
-            o => "Carga chegando em " + CargoDock.Text(((CargoDock)o).Soonest),
-            o => "Uma troca com outra colônia está a caminho. Ela sai pelo tubo desta doca."));
+            o => L.T("Carga chegando em {0}", CargoDock.Text(((CargoDock)o).Soonest)),
+            o => L.T("Uma troca com outra colônia está a caminho. Ela sai pelo tubo desta doca.")));
 
         public static void Set(KSelectable to, StatusItem item, bool on, object data)
         {

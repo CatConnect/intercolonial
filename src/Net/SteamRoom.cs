@@ -70,7 +70,7 @@ namespace Intercolonial.Net
         public void Create()
         {
             if (busy) return;
-            room.Leave(); Status = "Criando a sala...";
+            room.Leave(); Status = L.T("Criando a sala...");
             Ask<LobbyCreated_t>(SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypeFriendsOnly, Codec.MaxPlayers), OnCreated, e => e.m_ulSteamIDLobby);
         }
 
@@ -78,7 +78,7 @@ namespace Intercolonial.Net
         {
             if (failed || e.m_eResult != EResult.k_EResultOK)
             {
-                Status = "A Steam não criou a sala. Confira a conexão e tente de novo."; Mod.Log(Status + " " + e.m_eResult); return;
+                Status = L.T("A Steam não criou a sala. Confira a conexão e tente de novo."); Mod.Log(Status + " " + e.m_eResult); return;
             }
             lobby = new CSteamID(e.m_ulSteamIDLobby);
             SteamMatchmaking.SetLobbyData(lobby, Key, Codec.Protocol.ToString());
@@ -89,7 +89,7 @@ namespace Intercolonial.Net
         {
             // Já está nela e respondendo: só mostra. Se a conexão caiu, sai e entra de novo.
             if (id == lobby && (Session.State == SessionState.Hosting || Session.State == SessionState.Joined && Session.HostQuiet < 6 && Status != NetRoom.Lost)) { room.Open(); return; }
-            room.Leave(); Status = "Entrando na sala...";
+            room.Leave(); Status = L.T("Entrando na sala...");
             Ask<LobbyEnter_t>(SteamMatchmaking.JoinLobby(id), OnEntered, e => e.m_ulSteamIDLobby);
             room.Open();
         }
@@ -98,13 +98,13 @@ namespace Intercolonial.Net
         {
             if (failed || e.m_EChatRoomEnterResponse != (uint)EChatRoomEnterResponse.k_EChatRoomEnterResponseSuccess)
             {
-                Status = e.m_EChatRoomEnterResponse == (uint)EChatRoomEnterResponse.k_EChatRoomEnterResponseFull ? "A sala está cheia." : "Não foi possível entrar na sala. Ela pode ter sido fechada.";
+                Status = e.m_EChatRoomEnterResponse == (uint)EChatRoomEnterResponse.k_EChatRoomEnterResponseFull ? L.T("A sala está cheia.") : L.T("Não foi possível entrar na sala. Ela pode ter sido fechada.");
                 Mod.Log(Status + " " + e.m_EChatRoomEnterResponse); return;
             }
             lobby = new CSteamID(e.m_ulSteamIDLobby);
             if (SteamMatchmaking.GetLobbyData(lobby, Key) != Codec.Protocol.ToString())
             {
-                room.Leave(); Status = "Vocês estão com versões diferentes do mod. Instalem o mesmo arquivo."; return;
+                room.Leave(); Status = L.T("Vocês estão com versões diferentes do mod. Instalem o mesmo arquivo."); return;
             }
             Status = ""; Session.Join(SteamMatchmaking.GetLobbyOwner(lobby).m_SteamID); Mod.Log("Entrou na sala da Steam.");
         }
@@ -113,7 +113,7 @@ namespace Intercolonial.Net
         {
             if (!InRoom) return;
             if (SteamUtils.IsOverlayEnabled()) { Status = ""; SteamFriends.ActivateGameOverlayInviteDialog(lobby); }
-            else Status = "A interface da Steam dentro do jogo está desligada. Convide pela lista de amigos: botão direito no amigo, Convidar para jogar.";
+            else Status = L.T("A interface da Steam dentro do jogo está desligada. Convide pela lista de amigos: botão direito no amigo, Convidar para jogar.");
         }
 
         /// <summary>Larga a sala da Steam e desiste de pedidos em andamento.</summary>
@@ -124,6 +124,9 @@ namespace Intercolonial.Net
                     if (p.Id != LocalId) { var id = Identity(p.Id); SteamNetworkingMessages.CloseSessionWithUser(ref id); }
             LeaveLobby(); busy = false; request++;
         }
+
+        /// <summary>O dono da sala. Quando ele sai, a própria Steam passa a sala para outro.</summary>
+        public ulong Owner => InRoom ? SteamMatchmaking.GetLobbyOwner(lobby).m_SteamID : 0;
 
         void LeaveLobby()
         {

@@ -1,3 +1,4 @@
+using Intercolonial.Core;
 using TUNING;
 using UnityEngine;
 
@@ -24,6 +25,7 @@ namespace Intercolonial.Buildings
             d.Floodable = false;
             d.Overheatable = false;
             d.DefaultAnimState = "off";
+            d.LogicOutputPorts = new System.Collections.Generic.List<LogicPorts.Port> { LogicPorts.Port.OutputPort(IntercolonialHub.ContactPort, new CellOffset(1, 0), L.T("Colônia em contato"), L.T("Envia um <b>Sinal Verde</b> enquanto outra colônia estiver em contato"), L.T("Se não, envia um <b>Sinal Vermelho</b>")) };
             d.ShowInBuildMenu = false;
             return d;
         }
@@ -31,6 +33,7 @@ namespace Intercolonial.Buildings
         public override void ConfigureBuildingTemplate(GameObject go, Tag prefab_tag)
         {
             go.AddOrGet<IntercolonialHub>();
+            go.AddOrGet<RadioChat>();
         }
 
         public override void DoPostConfigureComplete(GameObject go)

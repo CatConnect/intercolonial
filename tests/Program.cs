@@ -7,12 +7,12 @@ class Hub
 {
     public Dictionary<ulong, Session> S = new();
     public Queue<(ulong from, ulong to, byte[] d)> Q = new();
-    public Func<bool> Drop = () => false;
+    public Func<bool> Drop = () => false; public Action<int> Watch = _ => { };
     public double T;
     class Port : ITransport
     {
         public Hub H; public ulong LocalId { get; set; }
-        public void Send(ulong p, byte[] d) { if (!H.Drop()) H.Q.Enqueue((LocalId, p, d)); }
+        public void Send(ulong p, byte[] d) { H.Watch(d.Length); if (!H.Drop()) H.Q.Enqueue((LocalId, p, d)); }
     }
     public Session Add(ulong id, string name, string compat = "v1") => S[id] = new Session(new Port { H = this, LocalId = id }, name, compat);
     public void Run(double seconds)
@@ -148,6 +148,9 @@ static class P
         Ok(fell && b.Connected && B(false) == WorldNews.Warn, "mundo: trocar durante uma queda do convidado também gera o aviso"); a.SetWorld(W1); h.Run(1);
         var d = h.Add(4, "Duda"); d.Join(1); h.Run(3); Ok(d.World == W1 && new WorldWatch().Update(d, true, () => "") == WorldNews.None, "mundo: quem chega depois conhece o mundo e escolhe quando entrar");
         Ok(WorldWatch.Map("") == "" && WorldWatch.Map("lixo") == "" && WorldWatch.Map(W1) == "SNDST-A-1", "mundo: texto estranho não vira mapa");
+        Ok(!WorldWatch.Siblings(W1) && WorldWatch.Siblings(W1 + "1") && !WorldWatch.Siblings(W1 + "0") && !WorldWatch.Siblings(null), "mundo: o anfitrião diz se os mapas são irmãos");
+        var seeds = Enumerable.Range(1, 2000).Select(i => WorldWatch.Seed(12345, (ulong)i, 0)).ToList();
+        Ok(seeds.Distinct().Count() == 2000 && seeds.All(s => s > 0 && s != 12345) && WorldWatch.Seed(12345, 7, 0) == seeds[6] && WorldWatch.Seed(12345, 7, 1) != seeds[6], "mundo: cada amigo tem a própria semente, sempre válida, e outra se tentar de novo");
     }
 
     static int Main(string[] args)
@@ -191,10 +194,18 @@ static class P
         h = new Hub(); a = h.Add(1, "Ana"); b = h.Add(2, "Beto"); a.Host(); var rnd = new Random(7); h.Drop = () => rnd.Next(2) == 0; b.Join(1); h.Run(60);
         Ok(b.State == SessionState.Joined && a.Players.Count == 2 && a.Log.Count(l => l.Text.Contains("entrou")) == 1, "entra uma vez só, mesmo com metade das mensagens perdidas");
 
+        for (int i = 0; i < 1000; i++) Journal.Add(i < 500 ? "linha " + i : "mesmo erro");
+        string rep = Journal.Report("Ana e Toca do Norte", new[] { "Ana", "Toca do Norte" });
+        Ok(rep.StartsWith("<nome 1> e <nome 2>") && rep.Contains("linha 499") && rep.Contains("499 vezes") && rep.Split('\n').Length < 410, "o diagnóstico guarda só o fim da história e junta o que se repete");
+        rep = Journal.Clean(@"C:\Users\fulano de tal\Documents\x.sav 26.10.20.30:27373 76561198000000123 Anabela Ana, build 744825", new[] { "Ana" });
+        Ok(!rep.Contains("fulano") && !rep.Contains("26.10") && !rep.Contains("765611") && rep.Contains("Anabela <nome 1>,") && rep.Contains("744825") && rep.Contains("x.sav"), "e sai sem nome, IP, pasta nem número da Steam: " + rep);
+
+        Journal.Know("Marina <3"); rep = Journal.Report("cabeça", new[] { "Ana" }); Journal.Add("Marina <3 saiu e Marina ‹3 também"); rep = Journal.Report("cabeça", new[] { "Ana" });
+        Ok(!rep.Contains("Marina"), "o nome de quem já saiu da sala também não aparece, nem na forma mostrada na tela");
         TuningTest();
 
         Clock(); Skip();
-        TradeTests.Run(Ok);
+        LanguageTests.Run(Ok); HostTests.Run(Ok); TradeTests.Run(Ok);
 
         h = new Hub(); a = h.Add(1, "Ana"); a.Host();
         a.Receive(9, Codec.Encode(new Msg { Type = MsgType.Chat, Text = "intruso" }));

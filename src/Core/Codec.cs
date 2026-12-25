@@ -13,11 +13,12 @@ namespace Intercolonial.Core
     public sealed class Member
     {
         public ulong Id;
-        public string Name = "";
+        string name = "", colony = "";
+        public string Name { get => name; set { name = value; Journal.Know(value); } }
         public double LastSeen;
         public int LatencyMs = -1;
         public Place Place;
-        public string Colony = "";
+        public string Colony { get => colony; set { colony = value; Journal.Know(value); } }
         /// <summary>O duplicante que representa o jogador nas telas.</summary>
         public byte Face;
         /// <summary>Central com energia.</summary>
@@ -30,6 +31,8 @@ namespace Intercolonial.Core
         public bool Arrived;
         /// <summary>Num menu há muito tempo: o grupo decidiu seguir sem ele. Só o anfitrião usa.</summary>
         public bool Skipped;
+        /// <summary>O IP na rede local, contado pelo anfitrião. Só serve para a sala continuar se ele sair.</summary>
+        public string Address = "";
     }
 
     /// <summary>Uma mensagem de rede. Cada tipo usa só os campos de que precisa.</summary>
@@ -48,7 +51,9 @@ namespace Intercolonial.Core
 
     public static class Codec
     {
-        public const byte Protocol = 8;
+        public const byte Protocol = 9;
+        /// <summary>Um texto de outro jogador não pode mexer na formatação da tela.</summary>
+        public static string Safe(string s) => (s ?? "").Replace('<', '‹').Replace('>', '›').Replace('{', '(').Replace('}', ')').Replace('\n', ' ');
         public const int MaxBytes = 16 * 1024;
         public const int MaxText = 500;
         public const int MaxName = 64;
@@ -69,7 +74,7 @@ namespace Intercolonial.Core
                 w.Write(m.Id); w.Write(Clip(m.Text)); w.Write(Clip(m.Extra)); w.Write(m.Time); w.Write(m.Num); w.Write(m.Id2);
                 w.Write(m.Data.Length); w.Write(m.Data);
                 w.Write((byte)m.Players.Count);
-                foreach (var p in m.Players) { w.Write(p.Id); w.Write(Clip(p.Name, MaxName)); w.Write(p.LatencyMs); w.Write((byte)p.Place); w.Write(Clip(p.Colony, MaxName)); w.Write(p.Online); w.Write(p.Face); }
+                foreach (var p in m.Players) { w.Write(p.Id); w.Write(Clip(p.Name, MaxName)); w.Write(p.LatencyMs); w.Write((byte)p.Place); w.Write(Clip(p.Colony, MaxName)); w.Write(p.Online); w.Write(p.Face); w.Write(Clip(p.Address, MaxName)); }
                 w.Flush();
                 return ms.ToArray();
             }
@@ -94,7 +99,7 @@ namespace Intercolonial.Core
                     if (n > MaxPlayers) return null;
                     for (int i = 0; i < n; i++)
                     {
-                        var p = new Member { Id = r.ReadUInt64(), Name = Clip(r.ReadString(), MaxName), LatencyMs = r.ReadInt32(), Place = (Place)r.ReadByte(), Colony = Clip(r.ReadString(), MaxName), Online = r.ReadBoolean(), Face = r.ReadByte() };
+                        var p = new Member { Id = r.ReadUInt64(), Name = Clip(r.ReadString(), MaxName), LatencyMs = r.ReadInt32(), Place = (Place)r.ReadByte(), Colony = Clip(r.ReadString(), MaxName), Online = r.ReadBoolean(), Face = r.ReadByte(), Address = Clip(r.ReadString(), MaxName) };
                         if (p.Place > Place.NoHub) return null;
                         m.Players.Add(p);
                     }

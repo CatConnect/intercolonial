@@ -52,6 +52,15 @@ namespace Intercolonial.Core
         public event Action<ulong, byte[]> TradeReceived;
 
         /// <param name="compat">Versões do mod, do jogo e das DLCs. Precisa ser igual em todos.</param>
+        /// <summary>Quem assume a sala quando o anfitrião sai: recebe o antigo, devolve o novo, ou 0 enquanto não se sabe. Sem isto, a sala acaba com ele.</summary>
+        public Func<ulong, ulong> NextHost;
+        /// <summary>O endereço de cada um na rede local, para o caso de a sala mudar de anfitrião.</summary>
+        public Func<ulong, string> AddressOf;
+        /// <summary>O anfitrião saiu e a sala está trocando de mãos.</summary>
+        public bool Moving { get; private set; }
+        const double MoveWait = 60;
+        ulong gone; double moveUntil, confirmUntil; readonly HashSet<ulong> unsure = new HashSet<ulong>();
+
         public Session(ITransport net, string name, string compat)
         {
             this.net = net; Name = name; this.compat = compat;
@@ -64,7 +73,7 @@ namespace Intercolonial.Core
         {
             Reset(); State = SessionState.Hosting; HostId = net.LocalId;
             Players.Add(new Member { Id = net.LocalId, Name = Name, LatencyMs = 0, LastSeen = now, Place = myPlace, Colony = myColony, Online = myOnline, Face = Face });
-            Note("Sala criada.");
+            Note(L.T("Sala criada."));
         }
 
         public void Join(ulong host)
@@ -110,7 +119,7 @@ namespace Intercolonial.Core
 
         void Reset()
         {
-            State = SessionState.Off; HostId = 0; MatchId = 0; FreshMatch = false; World = ""; HostPoints = new ulong[0]; unheard.Clear(); Problem = ""; Players.Clear(); Log.Clear(); LogVersion++; nextPing = now; ResetClock();
+            State = SessionState.Off; HostId = 0; MatchId = 0; FreshMatch = false; World = ""; HostPoints = new ulong[0]; unheard.Clear(); Moving = false; unsure.Clear(); Problem = ""; Players.Clear(); Log.Clear(); LogVersion++; nextPing = now; ResetClock();
         }
 
         public void PeerLeft(ulong id)
@@ -118,14 +127,19 @@ namespace Intercolonial.Core
             if (State == SessionState.Off) return;
             if (State != SessionState.Hosting)
             {
-                if (id == HostId) Stop("O anfitrião saiu da sala.");
+                if (id != HostId || id == 0) return;
+                if (NextHost == null || State != SessionState.Joined && !Moving) { Stop(L.T("O anfitrião saiu da sala.")); return; }
+                // A sala continua com outro: ninguém perde a partida, a conversa nem o relógio.
+                var old = Find(id); if (old != null) { Players.Remove(old); Note(L.T("{0} saiu.", old.Name)); }
+                if (!Moving) moveUntil = now + MoveWait;
+                Moving = true; gone = id; HostId = 0; State = SessionState.Joining;
                 return;
             }
-            if (id == net.LocalId) { Stop("Sua conexão com a Steam caiu e a sala fechou. Crie outra e convide de novo."); return; }
+            if (id == net.LocalId) { Stop(L.T("Sua conexão com a Steam caiu e a sala fechou. Crie outra e convide de novo.")); return; }
             var p = Find(id);
             if (p == null) return;
-            Players.Remove(p); unheard.Remove(id);
-            Note(p.Name + " saiu.");
+            Players.Remove(p); unheard.Remove(id); unsure.Remove(id);
+            Note(L.T("{0} saiu.", p.Name));
             SendPlayers();
         }
 
@@ -133,7 +147,9 @@ namespace Intercolonial.Core
         {
             now = time;
             TickClock();
-            if (State == SessionState.Joining && now >= nextHello)
+            if (Moving) Move();
+            if (State == SessionState.Hosting && unsure.Count > 0 && now > confirmUntil) foreach (var id in unsure.ToList()) PeerLeft(id); // saiu junto com o anfitrião
+            if (State == SessionState.Joining && HostId != 0 && now >= nextHello)
             {
                 nextHello = now + HelloEvery;
                 Send(HostId, new Msg { Type = MsgType.Hello, Text = Name, Extra = compat, Num = Face });
@@ -144,6 +160,21 @@ namespace Intercolonial.Core
                 if (State == SessionState.Hosting) { SendPlayers(); Broadcast(new Msg { Type = MsgType.Ping, Time = now }); }
                 else { SendState(); Send(HostId, new Msg { Type = MsgType.Ping, Time = now }); }
             }
+        }
+
+        void Move()
+        {
+            if (now > moveUntil) { Stop(L.T("O anfitrião saiu da sala, e ninguém conseguiu continuar com ela.")); return; }
+            if (HostId != 0) return; // já sei quem é: falta ele responder
+            ulong next = NextHost(gone);
+            if (next == 0 || next == gone || !Moving) return;
+            if (next != net.LocalId) { HostId = next; nextHello = now; return; }
+            var me = Find(next); if (me == null) { Stop(L.T("O anfitrião saiu da sala.")); return; }
+            Players.Remove(me); Players.Insert(0, me); me.LatencyMs = 0;
+            Moving = false; State = SessionState.Hosting; HostId = next; unsure.Clear(); unheard.Clear(); confirmUntil = now + MoveWait;
+            foreach (var p in Players) { if (p != me) { unsure.Add(p.Id); p.LatencyMs = -1; } p.Arrived = p.Arrived || Playing(p); p.LastSeen = now; }
+            skipEntering |= Players.Any(Playing); // a partida já andava: quem ainda está entrando não para ninguém
+            Note(L.T("Agora a sala é sua.")); SendState();
         }
 
         public void StartMatch(ulong id, bool fresh = true, string world = "")
@@ -199,21 +230,27 @@ namespace Intercolonial.Core
             else if (from == HostId) ClientReceive(m);
         }
 
+        static string Versions(string c)
+        {
+            var p = c.Split('|'); if (p.Length != 3) return Codec.Clip(c, 80);
+            return p[2] == "1" ? L.T("mod {0}, jogo {1}, com Spaced Out!", p[0], p[1]) : L.T("mod {0}, jogo {1}, sem Spaced Out!", p[0], p[1]);
+        }
+
         void HostReceive(ulong from, Msg m)
         {
             var p = Find(from);
             if (m.Type == MsgType.Hello)
             {
-                string no = m.Extra != compat ? "Versões diferentes.\nAnfitrião: " + compat + "\nVocê: " + m.Extra
-                          : p == null && Players.Count >= Codec.MaxPlayers ? "A sala está cheia." : null;
-                if (no != null) { Send(from, new Msg { Type = MsgType.Reject, Text = no }); return; }
+                // Quem recusa manda o motivo, e não o texto: cada um lê no próprio idioma.
+                bool other = m.Extra != compat;
+                if (other || p == null && Players.Count >= Codec.MaxPlayers) { Send(from, new Msg { Type = MsgType.Reject, Extra = other ? compat : "" }); return; }
                 if (p == null)
                 {
                     p = new Member { Id = from, Name = Codec.Clip(m.Text, Codec.MaxName), Arrived = MatchId != 0, Face = (byte)m.Num };
                     Players.Add(p);
-                    Note(p.Name + " entrou.");
+                    Note(L.T("{0} entrou.", p.Name));
                 }
-                p.LastSeen = now;
+                p.LastSeen = now; unsure.Remove(from);
                 Send(from, new Msg { Type = MsgType.Welcome, Id = MatchId });
                 SendPlayers();
                 return;
@@ -251,10 +288,10 @@ namespace Intercolonial.Core
 
         void ClientReceive(Msg m)
         {
-            if (m.Type == MsgType.Reject) { Stop(m.Text); return; }
+            if (m.Type == MsgType.Reject) { Stop(m.Extra == "" ? L.T("A sala está cheia.") : L.T("Versões diferentes.\nAnfitrião: {0}\nVocê: {1}", Versions(m.Extra), Versions(compat))); return; }
             if (m.Type == MsgType.Welcome)
             {
-                if (State == SessionState.Joining) { State = SessionState.Joined; MatchId = m.Id; Note("Você entrou na sala."); SendState(); }
+                if (State == SessionState.Joining) { State = SessionState.Joined; MatchId = m.Id; Note(Moving ? L.T("Agora o anfitrião é {0}.", NameOf(HostId)) : L.T("Você entrou na sala.")); Moving = false; SendState(); }
                 return;
             }
             if (State != SessionState.Joined) return;
@@ -272,8 +309,8 @@ namespace Intercolonial.Core
                     }
                     if (Players.Count > 0)
                     {
-                        foreach (var n in m.Players) if (Find(n.Id) == null) Note(n.Name + " entrou.");
-                        foreach (var o in Players) if (!m.Players.Exists(n => n.Id == o.Id)) Note(o.Name + " saiu.");
+                        foreach (var n in m.Players) if (Find(n.Id) == null) Note(L.T("{0} entrou.", n.Name));
+                        foreach (var o in Players) if (!m.Players.Exists(n => n.Id == o.Id)) Note(L.T("{0} saiu.", o.Name));
                     }
                     Players.Clear(); Players.AddRange(m.Players); MatchId = m.Id; FreshMatch = m.Num == 1; World = m.Extra;
                     var points = new ulong[m.Data.Length / 8]; Buffer.BlockCopy(m.Data, 0, points, 0, points.Length * 8);
@@ -322,6 +359,7 @@ namespace Intercolonial.Core
 
         void SendPlayers()
         {
+            if (AddressOf != null) foreach (var p in Players) p.Address = p.Id == net.LocalId ? "" : AddressOf(p.Id) ?? "";
             var data = new byte[HostPoints.Length * 8]; Buffer.BlockCopy(HostPoints, 0, data, 0, data.Length);
             Broadcast(new Msg { Type = MsgType.Players, Id = MatchId, Num = FreshMatch ? 1 : 0, Extra = World, Players = Players.ToList(), Data = data });
         }

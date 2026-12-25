@@ -16,6 +16,21 @@ namespace Intercolonial.Core
             return p.Length < 5 ? "" : string.Join("-", p, 0, p.Length - 3);
         }
 
+        /// <summary>O anfitrião quer mapas irmãos: mesmo asteroide e mesmas regras, cada colônia com o próprio mapa.</summary>
+        public static bool Siblings(string world) { var p = (world ?? "").Split('|'); return p.Length == 2 && p[1].Length > 2 && p[1][2] == '1'; }
+
+        /// <summary>A semente do mapa irmão: sempre a mesma para o mesmo jogador e a mesma tentativa, e nunca a do anfitrião.</summary>
+        public static int Seed(int host, ulong player, int attempt)
+        {
+            ulong h = 14695981039346656037;
+            foreach (ulong part in new[] { (ulong)host, player, (ulong)attempt })
+                for (int i = 0; i < 64; i += 8) { h ^= (part >> i) & 255; h *= 1099511628211; }
+            int seed = (int)((h ^ (h >> 32)) & 0x7FFFFFFE) + 1;
+            return seed == host ? seed - 1 : seed;
+        }
+
+        static string Kind(string map) => map.Contains("-") ? map.Substring(0, map.LastIndexOf('-')) : map;
+
         /// <param name="mine">O mundo deste PC. Vazio enquanto não dá para saber: a resposta fica para depois.</param>
         public WorldNews Update(Session s, bool inMenu, Func<string> mine)
         {
@@ -32,7 +47,7 @@ namespace Intercolonial.Core
             string my = Map(mine());
             if (my == "") return WorldNews.None;
             world = map;
-            return my == map ? WorldNews.None : WorldNews.Warn;
+            return my == map || Siblings(s.World) && Kind(my) == Kind(map) ? WorldNews.None : WorldNews.Warn;
         }
     }
 }

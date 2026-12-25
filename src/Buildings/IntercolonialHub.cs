@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Intercolonial.Core;
 using Intercolonial.UI;
 using KSerialization;
@@ -11,6 +12,17 @@ namespace Intercolonial.Buildings
     {
         /// <summary>Tempo ligada até captar sinais: meio ciclo. Vale uma vez por colônia e não se perde ao faltar energia.</summary>
         public const float SearchTime = 300f;
+        public static readonly HashedString ContactPort = "IntercolonialContact";
+        [MyCmpGet] private LogicPorts ports;
+        [MyCmpReq] private RadioChat radio;
+        /// <summary>Obras embaladas, daqui ou recebidas: esperam uma troca ou uma tela vazia.</summary>
+        public readonly List<Good> Arts = new List<Good>();
+        [Serialize] private List<string> artTags = new List<string>(), artSigns = new List<string>();
+        [Serialize] private List<string> news = new List<string>(), page = new List<string>();
+        /// <summary>Quantas edições do jornal já saíram.</summary>
+        [Serialize] public int Edition;
+        /// <summary>A última página publicada.</summary>
+        internal List<News> Page => page.Select(News.Load).Where(n => n != null).ToList();
 
         [Serialize] private float searched;
         [Serialize] private byte[] ledger;
@@ -51,10 +63,11 @@ namespace Intercolonial.Buildings
 
         /// <summary>O que impede a central de funcionar, ou null.</summary>
         public string Problem => operational.IsOperational ? null
-            : enable != null && !enable.IsEnabled ? "A central está desativada."
-            : !energy.IsPowered ? "A central está sem energia. Ligue-a à rede elétrica para procurar outras colônias."
-            : "A central não está funcionando.";
+            : enable != null && !enable.IsEnabled ? L.T("A central está desativada.")
+            : !energy.IsPowered ? L.T("A central está sem energia. Ligue-a à rede elétrica para procurar outras colônias.")
+            : L.T("A central não está funcionando.");
 
+        GameClock clock;
         protected override void OnSpawn()
         {
             base.OnSpawn();
@@ -64,10 +77,12 @@ namespace Intercolonial.Buildings
             Trading = new Trading(Match.NewId(), DockStock.Instance, (to, data) => Mod.Room?.Session.SendTrade(to, data), Match.NewId);
             try { Trading.Load(ledger); }
             catch (System.Exception e) { Mod.Log("Registro de trocas ilegível: " + e); LedgerBroken = true; }
-            Trading.Happened += OnTrade;
+            Trading.Happened += OnTrade; Trading.Diverged += OnDiverged; Trading.Sought += OnSought; Trading.Called += OnCalled; Trading.Hailed += OnHailed; Trading.ContractNews += OnContract;
+            for (int i = 0; i < artTags.Count && i < artSigns.Count; i++) { var g = new Good { Tag = artTags[i], Amount = 1, Temp = 300, Germ = artSigns[i] }; Buildings.Arts.Learn(g); Arts.Add(g); }
+            clock = GameClock.Instance; clock.Subscribe((int)GameHashes.NewDay, OnNewDay); // o aviso de ciclo novo é do relógio, não do jogo
             if (Mod.Room == null) return;
             Saves = new SavePoints(Mod.Room.Session, Points, Match.NewId, Handle);
-            Saves.GaveUp += () => Notify("save", "Esta colônia não conseguiu salvar com o grupo", "Confira o espaço em disco e salve de novo. As trocas continuam valendo.", NotificationType.Bad);
+            Saves.GaveUp += () => Notify("save", L.T("Esta colônia não conseguiu salvar com o grupo"), L.T("Confira o espaço em disco e salve de novo. As trocas continuam valendo."), NotificationType.Bad);
             Mod.Room.Session.TradeReceived += OnTradeMessage;
             Mod.Room.Session.SaveWanted += OnSaveWanted;
             Mod.Room.Session.ChatReceived += OnChat;
@@ -77,6 +92,7 @@ namespace Intercolonial.Buildings
         protected override void OnCleanUp()
         {
             if (instance == this) instance = null;
+            if (clock != null) clock.Unsubscribe((int)GameHashes.NewDay, OnNewDay);
             Unhook();
             base.OnCleanUp();
         }
@@ -93,13 +109,13 @@ namespace Intercolonial.Buildings
         public void Sim200ms(float dt)
         {
             if (operational.IsActive != operational.IsOperational) operational.SetActive(operational.IsOperational);
-            Listen(dt);
+            Listen(dt); bool reach = Online && Contacts > 0; ports?.SendSignal(ContactPort, reach ? 1 : 0); radio.Offer(reach);
             SinceSave += dt;
             if (!LedgerBroken) Trading?.Travel(dt); // a carga já despachada chega mesmo com a central desligada
         }
 
         [System.Runtime.Serialization.OnSerializing]
-        void OnSerializing() { if (Trading != null && !LedgerBroken) ledger = Trading.Save(); }
+        void OnSerializing() { artTags = Arts.Select(g => g.Tag).ToList(); artSigns = Arts.Select(g => g.Germ).ToList(); if (Trading != null && !LedgerBroken) ledger = Trading.Save(); }
 
         /// <summary>O registro veio de outra versão do mod: fica guardado como está, e esta colônia não negocia.</summary>
         public bool LedgerBroken { get; private set; }
@@ -111,25 +127,125 @@ namespace Intercolonial.Buildings
 
         void Handle(ulong from, byte[] data) => Trading.Receive(from, Mod.Room.Session.Players.Find(p => p.Id == from)?.Colony ?? "", data);
 
+        void OnDiverged(Partner p)
+        {
+            string who = Ui.Safe(Mod.Room.Session.NameOf(p.Player));
+            Mod.Log("Registros diferentes de outra colônia: faltam " + p.Missing.Count + " aqui" + (p.Behind ? ", e sobra alguma" : "") + ".");
+            if (p.Missing.Count > 0) Notify("diverged" + p.Colony, L.T("Contas a acertar com {0}", who), L.T("A outra colônia tem trocas fechadas que faltam no registro desta.\n\nClique para acertar."), NotificationType.BadMinor);
+        }
+
+        void OnSought(Partner p)
+        {
+            if (p.Request == null) { ClearNote("sought" + p.Player); return; }
+            Heard(p.Player); Talk(); Sounds.Near(Sounds.Signal);
+            Notify("sought" + p.Player, L.T("Pedido no rádio de {0}", Ui.Safe(Mod.Room.Session.Players.Find(x => x.Id == p.Player)?.Colony)), L.T("Procura: {0}\nPaga: {1}\n\nClique para atender.", DockStock.Show(p.Request.Want), DockStock.Show(p.Request.Pay)), NotificationType.Event);
+        }
+
+        // ---- socorro ----
+
+        /// <summary>O que falta de verdade, pelos alertas do próprio jogo: 1, comida; 2, oxigênio; 0, nada.</summary>
+#if DEV
+        public static int DevNeed;
+#endif
+        public int Need
+        {
+            get
+            {
+#if DEV
+                if (DevNeed > 0) return DevNeed;
+#endif
+                int world = gameObject.GetMyWorldId(); var u = ColonyDiagnosticUtility.Instance;
+                bool Bad(string id) { var d = u.GetDiagnostic(id, world); var o = d == null ? ColonyDiagnostic.DiagnosticResult.Opinion.Normal : d.LatestResult.opinion; return o >= ColonyDiagnostic.DiagnosticResult.Opinion.DuplicantThreatening && o <= ColonyDiagnostic.DiagnosticResult.Opinion.Concern; /* o amarelo já conta: a ajuda precisa chegar antes do pior */ }
+                return u == null ? 0 : Bad(nameof(BreathabilityDiagnostic)) ? 2 : Bad(nameof(FoodDiagnostic)) ? 1 : 0;
+            }
+        }
+        public static string Lacking(int need) => need == 2 ? L.T("oxigênio") : L.T("comida");
+
+        void OnCalled(Partner p)
+        {
+            if (p.Sos == null) { ClearNote("sos" + p.Player); return; }
+            Heard(p.Player); Talk(); Sounds.Near(Sounds.Signal);
+            Notify("sos" + p.Player, L.T("SOCORRO de {0}: falta {1}", Ui.Safe(Mod.Room.Session.Players.Find(x => x.Id == p.Player)?.Colony), Lacking(p.Sos.Need)), L.T("A primeira ajuda chega em instantes.\n\nClique para mandar."), NotificationType.Bad);
+        }
+
+        // ---- papo no rádio ----
+
+        float hailed = -1000;
+        /// <summary>Um duplicante daqui acabou de conversar.</summary>
+        internal void Chatted(string name)
+        {
+            Trading.Hail();
+            var p = Mod.Room?.Session.Players.Where(x => x.Online && Found(x.Id)).OrderBy(x => UnityEngine.Random.value).FirstOrDefault();
+            if (p != null) Report("chat", p.Colony, STRINGS.UI.StripLinkFormatting(name), "", p.Id);
+        }
+
+        /// <summary>Alguém de lá conversou: um dos nossos que esteja acordado estava do outro lado do rádio.</summary>
+        void OnHailed(Partner p)
+        {
+            float now = GameClock.Instance.GetTime(); if (!Online || now - hailed < 100) return;
+            var m = Components.LiveMinionIdentities.Items.Where(x => x != null && !x.HasTag(GameTags.Asleep) && !x.HasTag(GameTags.Incapacitated) && !x.GetComponent<Klei.AI.Effects>().HasEffect(RadioChat.Tired)).OrderBy(x => UnityEngine.Random.value).FirstOrDefault();
+            if (m == null) return;
+            hailed = now; RadioChat.Give(m.gameObject); Talk();
+            PopFXManager.Instance.SpawnFX(Faces.Of(p.Player), L.T("Papo com {0}", Ui.Safe(Mod.Room.Session.NameOf(p.Player))), m.transform, Vector3.up * 1.5f, 4f);
+        }
+
+        // ---- jornal ----
+
+        void Report(string kind, string who, string what, string icon, ulong player)
+        {
+            var m = Mod.Room?.Session.Players.Find(x => x.Id == player);
+            news.Add(new News { Kind = kind, Who = who, What = what, Icon = icon, Cycle = GameUtil.GetCurrentCycle(), Face = m == null ? -1 : m.Face }.Save());
+            if (news.Count > 40) news.RemoveAt(0);
+        }
+
+        /// <summary>O jornal sai na virada do ciclo, junto com o save do jogo, se houver o que contar.</summary>
+        void OnNewDay(object _) { if (!Gone) Publish(2); }
+        internal void Publish(int least)
+        {
+            var all = news.Select(News.Load).Where(n => n != null).ToList(); if (all.Count < least) return;
+            // Um quadrinho por assunto, do mais curioso ao mais comum.
+            var best = all.AsEnumerable().Reverse().GroupBy(n => n.Kind + n.Who).Select(g => g.First()).OrderByDescending(n => n.Weight).Take(4).ToList();
+            page = best.Select(n => n.Save()).ToList(); news.Clear(); Edition++;
+            if (notes.TryGetValue("news", out var old)) old.Clear();
+            var note = new Notification(L.T("Saiu o Jornal Intercolonial"), NotificationType.Neutral, (l, d) => L.T("Edição {0}: {1}\n\nClique para ler.", Edition, best[0].Title), expires: true, custom_click_callback: __ => Newspaper.Open(), clear_on_click: true);
+            notes["news"] = note; notifier.Add(note);
+        }
+
+        void OnContract(TradeEvent e, Contract c)
+        {
+            Mod.Log("Contrato #" + c.Id % 1000 + " " + e + ", faltavam " + c.Left + ".");
+            string who = Ui.Safe(c.With), key = "contract" + c.Id;
+            if (e == TradeEvent.Finished) Report("done", c.With, "", c.Get.Concat(c.Give).First().Tag, Trading.PlayerOf(c.Colony));
+            if (e == TradeEvent.Stalled) Notify(key, L.T("Contrato com {0} esperando", who), c.Full ? L.T("A remessa anterior ainda espera espaço na sua doca. Ligue o cano de saída.\n\nO contrato continua sozinho depois.") : c.Why != "" ? L.T("{0}\n\nO contrato continua sozinho depois.", c.Why) : L.T("Falta mercadoria na sua doca para a próxima remessa:\n{0}\n\nEle continua sozinho quando houver.", DockStock.Show(c.Give)), NotificationType.BadMinor);
+            else if (e == TradeEvent.Ended) { Sounds.Ui(Sounds.Undone); Notify(key, L.T("{0} encerrou o contrato", who), L.T("O que já saiu ainda chega."), NotificationType.Neutral); }
+            else if (e == TradeEvent.Finished) Notify(key, L.T("Contrato com {0} cumprido", who), L.T("Todas as remessas foram feitas."), NotificationType.Good, true);
+        }
+
         void OnTrade(TradeEvent e, Deal d)
         {
+            Mod.Log("Troca #" + d.Id % 1000 + " " + e + ": envio " + DockStock.Show(d.Give) + ", recebo " + DockStock.Show(d.Get) + ".");
             string who = Ui.Safe(d.With), mine = DockStock.Show(d.Give), theirs = DockStock.Show(d.Get), key = "trade" + d.Id;
+            if (e == TradeEvent.Closed && d.Mine && d.Request != 0 && d.Get.Count == 0) Report("help", d.With, mine, d.Give.First().Tag, Trading.PlayerOf(d.Colony));
             if (e == TradeEvent.Closed) Sounds.Ui(Sounds.Closed);
             else if (e == TradeEvent.Refused || e == TradeEvent.Failed) Sounds.Ui(Sounds.Undone);
-            else if (e == TradeEvent.Arrived) { Sounds.Ui(Sounds.Arrived); Cheer(); }
-            if (e == TradeEvent.Offered) { Talk(); Notify(key, "Proposta de " + who, "Recebemos: " + theirs + "\nEnviamos: " + mine + "\n\nClique para responder.", NotificationType.Event); }
-            else if (e == TradeEvent.Closed) Notify(key, "Troca fechada com " + who, (d.Get.Count > 0 ? "A caminho: " + theirs + "\n" : "") + "Enviado: " + mine, NotificationType.Good, true);
-            else if (e == TradeEvent.Refused) Notify(key, who + " recusou a troca", "A mercadoria continua na sua doca.", NotificationType.Neutral, true);
-            else if (e == TradeEvent.Withdrawn) Notify(key, who + " retirou a proposta", "Oferecia: " + theirs, NotificationType.Neutral, true);
-            else if (e == TradeEvent.Failed) Notify(key, "Troca com " + who + " desfeita", "Faltou mercadoria numa das docas, ou a proposta não valia mais. Nada foi perdido.", NotificationType.BadMinor);
-            else if (e == TradeEvent.Arrived) Notify(key, "Carga de " + who + " chegou", theirs + "\n\nEstá ao lado da doca.", NotificationType.Good, false, DockStock.Landing);
+            else if (e == TradeEvent.Arrived) { if (d.Proxy < 0) { Sounds.Ui(Sounds.Arrived); Notify(key, L.T("O procurador em {0} prestou contas", who), (d.Proxy == -1 ? L.T("Nenhuma remessa saiu enquanto você esteve fora.") : d.Proxy == -2 ? L.T("1 remessa feita enquanto você esteve fora.") : L.T("{0} remessas feitas enquanto você esteve fora.", -1 - d.Proxy)) + "\n\n" + L.T("A sua parte e o que sobrou: {0}", theirs), NotificationType.Good, false, DockStock.Where(d.Get)); }
+                if (d.Contract != 0) return; var first = d.Get.First(); Report(d.Fast ? "sos" : d.Surprise ? "surprise" : Buildings.Arts.Is(first.Tag) ? "art" : "trade", d.With, theirs, first.Tag, Trading.PlayerOf(d.Colony)); Sounds.Ui(Sounds.Arrived); Cheer(); } // a rotina de um contrato não interrompe ninguém
+            string words = d.Note == "" ? "" : "\n\n\"" + Ui.Safe(d.Note) + "\"";
+            if (e == TradeEvent.Offered && d.Surprise) { Talk(); Notify(key, L.T("{0} mandou uma caixa-surpresa", who), L.T("Ninguém sabe o que tem dentro.") + words + "\n\n" + L.T("Clique para aceitar ou recusar."), NotificationType.Event); }
+            else if (e == TradeEvent.Offered) { Talk(); Notify(key, L.T("Proposta de {0}", who), L.T("Recebemos: {0}\nEnviamos: {1}{2}\n\nClique para responder.", theirs, mine, (d.Repeat < 0 ? L.T("\n\nContrato: repete até um dos dois encerrar.") : d.Repeat > 1 ? L.T("\n\nContrato: repete {0} vezes.", d.Repeat) : "")), NotificationType.Event); }
+            else if (e == TradeEvent.Closed) Notify(key, d.Fast ? L.T("Socorro de {0} a caminho", who) : L.T("Troca fechada com {0}", who), d.Surprise && !d.Mine ? L.T("A caixa-surpresa está a caminho.") : (d.Get.Count > 0 ? L.T("A caminho: {0}", theirs) + "\n" : "") + L.T("Enviado: {0}", mine), NotificationType.Good, true);
+            else if (e == TradeEvent.Refused) Notify(key, L.T("{0} recusou a troca", who), L.T("A mercadoria continua na sua doca."), NotificationType.Neutral, true);
+            else if (e == TradeEvent.Withdrawn) Notify(key, L.T("{0} retirou a proposta", who), d.Surprise ? L.T("O que havia na caixa vai continuar um mistério.") : L.T("Oferecia: {0}", theirs), NotificationType.Neutral, true);
+            else if (e == TradeEvent.Failed) Notify(key, L.T("Troca com {0} desfeita", who), L.T("Faltou mercadoria numa das docas, ou a proposta não valia mais. Nada foi perdido."), NotificationType.BadMinor);
+            else if (e == TradeEvent.Arrived) Notify(key, L.T("Carga de {0} chegou", who), (d.Surprise ? L.T("Na caixa-surpresa havia: ") : "") + theirs + words + "\n\n" + (d.Rest != null ? L.T("Parte dela espera espaço na doca.") : d.Get.All(g => Buildings.Arts.Is(g.Tag)) ? L.T("Está guardada na Central. Selecione uma tela ou base vazia igual à dela para expor.") : d.Get.All(g => DockStock.Instance.Sort(g.Tag) != 0) ? L.T("Sai pelo cano de saída da doca.") : L.T("Está ao lado da doca.")), NotificationType.Good, false, DockStock.Where(d.Get));
         }
 
         void Update()
         {
             if (GameVersion.CanSave()) Saves?.Pump(Time.realtimeSinceStartupAsDouble, GroupSave.Follow);
             var s = Mod.Room?.Session;
-            if (s == null || !s.Connected) { Trading.Pump(Time.realtimeSinceStartupAsDouble, new ulong[0], false); return; }
+            if (s != null && s.Moving) return; // a sala está mudando de mãos: ninguém saiu de verdade
+            if (s == null || !s.Connected) { Trading.Pump(Time.realtimeSinceStartupAsDouble, new ulong[0], Online); return; }
             var there = new List<ulong>();
             foreach (var p in s.Players) if (p.Id != Mod.Room.LocalId && p.Place == Place.Colony) there.Add(p.Id);
             if (!LedgerBroken) Trading.Pump(Time.realtimeSinceStartupAsDouble, there, Online);
@@ -146,7 +262,7 @@ namespace Intercolonial.Buildings
                 {
                     searched += dt;
                     int now = Mathf.FloorToInt(Progress * 4);
-                    if (now > stage && now < 4) Bubble("crew_state_noisey", now == 1 ? "Chiado..." : now == 2 ? "Tem algo aí!" : "Quase...");
+                    if (now > stage && now < 4) Bubble("crew_state_noisey", now == 1 ? L.T("Chiado...") : now == 2 ? L.T("Tem algo aí!") : L.T("Quase..."));
                     stage = now;
                 }
                 var s = Mod.Room?.Session;
@@ -160,7 +276,7 @@ namespace Intercolonial.Buildings
                         if (v >= 1) Discover(p);
                     }
                 else signals.Clear();
-                if (first && !Searching && Contacts == 0) Bubble("crew_state_noisey", "Antena calibrada!");
+                if (first && !Searching && Contacts == 0) Bubble("crew_state_noisey", L.T("Antena calibrada!"));
             }
             Look();
         }
@@ -169,7 +285,7 @@ namespace Intercolonial.Buildings
         {
             if (!found.Add(p.Id)) return;
             signals.Remove(p.Id);
-            Notify("found" + p.Id, "Colônia encontrada: " + Ui.Safe(p.Colony), "A central captou o sinal da colônia de " + Ui.Safe(p.Name) + ".\n\nClique para abrir a central.", NotificationType.Good);
+            Notify("found" + p.Id, L.T("Colônia encontrada: {0}", Ui.Safe(p.Colony)), L.T("A central captou o sinal da colônia de {0}.\n\nClique para abrir a central.", Ui.Safe(p.Name)), NotificationType.Good);
             PopFXManager.Instance.SpawnFX(Faces.Of(p.Face), Ui.Safe(p.Colony), transform, Vector3.up * 2.5f, 5f);
             Sounds.Ui(Sounds.Found);
             Talk(); Crew.React(gameObject, Db.Get().Emotes.Minion.Cheer, Db.Get().ChoreTypes.EmoteHighPriority);
@@ -190,7 +306,7 @@ namespace Intercolonial.Buildings
         void Bubble(string sprite, string text) => PopFXManager.Instance.SpawnFX(Assets.GetSprite(sprite), text, transform, Vector3.up * 2.5f, 3f);
 
         /// <summary>A central transmite por alguns segundos.</summary>
-        public void Talk() { talking = 7f; Look(); }
+        public void Talk(float seconds = 7) { talking = seconds; Look(); }
 
         void Look()
         {
@@ -211,10 +327,10 @@ namespace Intercolonial.Buildings
             Heard(from);
             if (HubSideScreen.IsOpen) { Sounds.Near(Sounds.Signal); return; }
             string who = Ui.Safe(Mod.Room.Session.NameOf(from));
-            Notify("chat" + from, "Mensagem de " + who, who + ": " + Ui.Safe(text) + "\n\nClique para responder.", NotificationType.Event);
+            Notify("chat" + from, L.T("Mensagem de {0}", who), L.T("{0}: {1}\n\nClique para responder.", who, Ui.Safe(text)), NotificationType.Event);
         }
 
-        void OnNote(string text) { if (!Gone) Notify("room", Ui.Safe(text), "Veja a sala em Multijogador, no menu de pausa.", NotificationType.Neutral, true); }
+        void OnNote(string text) { if (!Gone) Notify("room", Ui.Safe(text), L.T("Veja a sala em Multijogador, no menu de pausa."), NotificationType.Neutral, true); }
 
         /// <summary>Notificação normal do jogo. Uma nova com a mesma chave substitui a anterior, para não encher a tela.</summary>
         public void Notify(string key, string title, string tip, NotificationType type, bool expires = false, GameObject focus = null)

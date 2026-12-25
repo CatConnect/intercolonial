@@ -35,7 +35,7 @@ namespace Intercolonial
                 string active = SaveLoader.GetActiveSaveFilePath(), dir = Path.GetDirectoryName(active), name = Path.GetFileNameWithoutExtension(active);
                 int cut = name.IndexOf(" Cycle ", StringComparison.Ordinal);
                 if (cut > 0) name = name.Substring(0, cut);
-                name = System.Text.RegularExpressions.Regex.Replace(name, @" \(em grupo( \d+)?\)$", "");
+                name = System.Text.RegularExpressions.Regex.Replace(name, @" \((em grupo|with friends)( \d+)?\)$", "");
                 string file; target = null;
                 if (auto)
                 {
@@ -47,7 +47,7 @@ namespace Intercolonial
                 {
                     if (Path.GetFileName(dir) == "auto_save") dir = Path.GetDirectoryName(dir);
                     // Um arquivo que alguém continuou jogando sozinho não tem pontos na lista: esse fica como está.
-                    int n = 1; do { target = Path.Combine(dir, name + " (em grupo" + (n > 1 ? " " + n : "") + ").sav"); n++; } while (File.Exists(target) && !OnlyGroup(target));
+                    int n = 1; do { target = Path.Combine(dir, name + " (" + L.T("em grupo") + (n > 1 ? " " + n : "") + ").sav"); n++; } while (File.Exists(target) && !OnlyGroup(target));
                     file = Path.Combine(dir, "intercolonial.tmp"); // só toma o lugar do anterior depois de gravado inteiro
                 }
                 SaveLoader.Instance.Save(file, auto, false);
