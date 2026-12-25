@@ -23,7 +23,9 @@ Se o jogo estiver em outra pasta, informe com `-p:GameDir="D:\Steam\steamapps\co
 
 ## Testar
 
-`dotnet run --project tests` cobre sala, protocolo, relógio, trocas, reconexão e saves em grupo. Também manda 20 mil mensagens corrompidas para conferir que nada cai.
+`dotnet run --project tests` cobre sala, troca de anfitrião, protocolo, relógio, trocas, contratos, procurador, reconexão, saves em grupo e traduções. Também manda 20 mil mensagens corrompidas para conferir que nada cai.
+
+Todo texto que aparece no jogo vai dentro de `L.T("...")`, em português, com a tradução em `src/Core/English.cs`. O teste avisa quando falta ou sobra uma.
 
 Para testar dentro do jogo, use a versão de desenvolvimento. Ela traz uma jogadora simulada, a Marina, que entra na sala, conversa e negocia, e aceita comandos de fora do jogo:
 

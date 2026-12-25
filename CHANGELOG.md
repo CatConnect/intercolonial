@@ -3,6 +3,40 @@
 Para Oxygen Not Included U59 (744825) e U60 (766861), jogo base (sem Spaced Out!).
 Todos na sala precisam da mesma versão do mod e do jogo.
 
+## 0.9.0
+
+Reúne tudo o que foi feito depois da 0.5.1. As versões 0.5.2 a 0.8 não chegaram a sair.
+Todos na sala precisam estar na 0.9.0. As colônias salvas na 0.5.1 continuam valendo.
+
+**Motivo para trocar**
+- **Mapa dos amigos**: o mesmo asteroide e as mesmas regras, mas cada colônia com um mapa próprio. O que falta em uma pode sobrar na outra. Quem preferir o mapa igual para todos escolhe isso na sala.
+- **Pedir no rádio**: conte a todas as colônias o que está faltando e o que você paga. Quem tiver atende com um clique.
+- **Contratos** (pesquisa): a mesma troca se repete sozinha, um número de vezes ou até alguém encerrar. Se faltar mercadoria, ela espera.
+
+**Carga completa**
+- **Doca de Líquidos** e **Doca de Gases** (pesquisa Comércio Encanado): o cano de entrada enche o que você oferece, e o de saída entrega o que chega.
+- Carga que não cabe espera na fila e entra sozinha quando houver espaço.
+- As docas têm saídas de automação, para saber quando encheram e quando chegou algo.
+
+**Histórias**
+- **Socorro**: quando falta comida ou oxigênio, a Central pode pedir ajuda. A primeira que vier chega em instantes.
+- **Papo no rádio**: no lazer, um duplicante por vez conversa com a outra colônia e ganha moral.
+- **Obras de arte** viajam entre colônias, com a assinatura do artista.
+- **Presentes** com bilhete, e a **caixa-surpresa**, que só abre quando chega.
+- **Jornal Intercolonial**, com as trocas que viraram notícia.
+
+**Porta aberta**
+- **O anfitrião pode sair**: outro jogador assume a sala, e a partida segue sem parar o relógio. Vale quando ele sai pelo jogo. Pela Steam, também quando a conexão dele cai.
+- **Procurador**: antes de sair, deixe mercadoria com a outra colônia. O contrato continua sem você, e na volta você recebe a sua parte e a sobra.
+- **Inglês**: o mod acompanha o idioma do jogo. Em português, fica em português; em qualquer outro, em inglês.
+
+**Partidas longas**
+- Com três ou quatro jogadores, muitas trocas com um amigo não bloqueiam mais as trocas com outro.
+- Se o jogo de alguém fechar e ele voltar um save, a Central mostra o que falta e oferece "Acertar contas". Ninguém mais precisa recarregar.
+- Carga aceita que ficou esperando uma colônia que foi embora pode ser pega de volta.
+- Por IP, voltar à sala depois de uma queda não falha mais dizendo que as versões são diferentes.
+- "Copiar diagnóstico", na tela Multijogador, junta o que aconteceu na partida para você mandar a quem for investigar. Sai sem nome, IP nem pasta de ninguém.
+
 ## 0.5.1
 
 - Mensagem nova com o painel da Central aberto agora toca o sinal de satélite da própria Central. Antes não tocava nada.
