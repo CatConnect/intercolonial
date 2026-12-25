@@ -1,7 +1,7 @@
 # Intercolonial: multiplayer between colonies
 
 Everyone runs their own colony. You share one clock, talk over the radio and trade goods.
-2 to 4 players, base game without DLC. Test version 0.9.0.
+2 to 4 players, without the Spaced Out! DLC. Test version 0.9.0.
 
 ## Install (everyone needs the same version)
 
@@ -11,7 +11,7 @@ Everyone runs their own colony. You share one clock, talk over the radio and tra
 4. Copy the `Intercolonial` folder there.
 5. Start the game, open **Mods**, tick **Intercolonial** and let the game restart.
 
-Spaced Out! must be turned off. The mod runs on Steam builds U59-744825 and U60-766861, and everyone in the room needs the same one.
+Spaced Out! must be turned off. The other packs (Frosty, Bionic, Prehistoric and Aquatic) should work, but are untested. Players do not need the same ones, unless the host picks an asteroid from one. The mod runs on Steam builds U59-744825 and U60-766861, and everyone in the room needs the same one.
 
 ## Start
 

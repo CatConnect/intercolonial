@@ -1,7 +1,7 @@
 # Intercolonial: multiplayer entre colônias
 
 Cada jogador cuida da própria colônia. Todos dividem o mesmo relógio, conversam e trocam mercadorias.
-De 2 a 4 pessoas, jogo base sem DLC. Versão de teste 0.9.0.
+De 2 a 4 pessoas, sem a DLC Spaced Out!. Versão de teste 0.9.0.
 
 ## Instalar (todos precisam da mesma versão)
 
@@ -11,7 +11,7 @@ De 2 a 4 pessoas, jogo base sem DLC. Versão de teste 0.9.0.
 4. Copie a pasta `Intercolonial` lá para dentro.
 5. Abra o jogo, entre em **Mods**, marque **Intercolonial** e deixe o jogo reiniciar.
 
-Se alguém tiver a DLC Spaced Out ligada, precisa desligar: o mod só funciona no jogo base.
+Se alguém tiver a DLC Spaced Out ligada, precisa desligar. As outras (Frosty, Bionic, Prehistoric e Aquatic) devem funcionar, mas ainda não foram testadas. Vocês não precisam ter as mesmas, a não ser que o anfitrião escolha um asteroide de uma delas.
 
 Funciona nas versões U59-744825 e U60-766861 da Steam. Todos na sala precisam estar na **mesma**: em Propriedades > Versões e betas do jogo, a U59 é a `public_previous_update`. O número aparece no canto do menu principal.
 

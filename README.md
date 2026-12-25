@@ -53,10 +53,22 @@ Mais para a frente:
 | | |
 |---|---|
 | Versões do jogo | U59-744825 e U60-766861, na Steam |
-| Conteúdo | Jogo base. Com a DLC Spaced Out! ligada, não funciona |
+| Conteúdo | Jogo base. As DLCs estão na tabela abaixo |
 | Jogadores | 2 a 4, todos na mesma versão do jogo e do mod |
 | Amigos | Não inclusos |
 | Idioma | Português e inglês |
+
+### E as DLCs?
+
+| DLC | Funciona? |
+|---|---|
+| Spaced Out! | **Não.** Precisa estar desligada |
+| Frosty Planet Pack | Deve funcionar, ninguém testou |
+| Bionic Booster Pack | Deve funcionar, ninguém testou |
+| Prehistoric Planet Pack | Deve funcionar, ninguém testou |
+| Aquatic Planet Pack | Deve funcionar, ninguém testou |
+
+Vocês não precisam ter as mesmas. Só não dá para trocar um item que não existe no jogo do outro. E, se o anfitrião escolher um asteroide de uma DLC, todos precisam ter essa DLC.
 
 ## Parte séria, prometo que é curta
 
@@ -64,12 +76,28 @@ Mais para a frente:
 
 - A 0.9.0 foi testada dentro do jogo na U59, com uma segunda jogadora simulada. Ela se chama Marina e nunca reclamou.
 - Na U60, só o código foi comparado com o do jogo. Ninguém abriu esta versão lá ainda.
+- Todos os testes foram no jogo base, sem nenhuma DLC.
 - Faltam partidas longas entre PCs diferentes e salas com 3 ou 4 pessoas de verdade.
 - A troca de anfitrião foi testada por rede local, no mesmo PC. Pela Steam, ainda não.
 
 Deu ruim? [Conte aqui](https://github.com/CatConnect/intercolonial/issues/new/choose). Pode xingar, mas mande o diagnóstico junto: o botão **Copiar diagnóstico** fica na janela Multijogador.
 
-Para depois: um modo desafio, em que o grupo vence ou perde junto, e a opção de cada um jogar no próprio tempo.
+## O que vem por aí
+
+O plano é que, a cada ciclo, aconteça algo que nunca aconteceria jogando sozinho. A ordem pode mudar, e não tem data: slop não tem prazo.
+
+| Versão | O que entra |
+|---|---|
+| **0.9.1** Primeira noite | Consertar o que quebrar quando pessoas de verdade jogarem |
+| **0.10** Conversa de rádio | Fofoca sobre a outra colônia, apostas, fiado com nome no jornal e um livro com a história do grupo |
+| **1.0** Viajantes | Duplicantes mudam de colônia, com habilidades, manias e germes |
+| **1.1** Laços | Amizade por rádio, luto à distância e um fugitivo dentro da sua encomenda |
+| **1.2** Segunda chance | Refugiados, e quem perdeu a base funda outra na mesma partida |
+| **1.3** Vizinhos | Colônias no Mapa Estelar, aliados, rivais, leilões e um asteroide diferente para cada um |
+| **1.4** Corrida espacial | O mesmo céu para todos, e quem chega primeiro põe a bandeira |
+| **1.5** Pirataria | Rivais podem roubar carga. O jornal conta quem foi |
+
+Em planejamento, ainda sem lugar na fila: **invasão** entre rivais e um **modo desafio** com objetivo sorteado.
 
 ## Quero mexer no slop
 
@@ -90,7 +118,9 @@ An AI wrote the code, a human kept complaining until it worked, and another AI r
 
 Power the Intercolonial Hub next to your Printing Pod, wait for a signal, research trading and build a Cargo Dock. Then ship your friends sandstone they did not ask for. There are also repeating contracts, liquid and gas docks, signed artwork, mystery crates, an emergency call for help and a newspaper nobody wanted. [How to install and play](assets/READ-ME.md).
 
-Works over Steam invites, LAN or a VPN such as Radmin. Base game only (Spaced Out! must be off), builds U59-744825 and U60-766861. The interface is in Portuguese or English. Friends not included.
+Works over Steam invites, LAN or a VPN such as Radmin. Builds U59-744825 and U60-766861. Spaced Out! must be off. The Frosty, Bionic, Prehistoric and Aquatic packs should work, but nobody has tested them. Players do not need the same packs, unless the host picks an asteroid from one. The interface is in Portuguese or English. Friends not included.
+
+Planned, in this order and with no dates: radio gossip, bets and debts; Duplicants who move between colonies; long-distance friendships and stowaways; refugees and second chances; allies and rivals on the Starmap; a space race; and piracy. Invasions and a challenge mode with random goals are still on the drawing board.
 
 The serious bit: this is a test version. It has been played in-game on U59 against a simulated second player, but not yet in long sessions between real PCs, and nobody has opened it on U60. **Back up your save first.**
 
