@@ -16,6 +16,8 @@ namespace Intercolonial.Core
         public float Rot = -1;
         public string Germ = "";
         public int Germs;
+        /// <summary>Só de quem viaja: quem ele é. Null para mercadoria.</summary>
+        public byte[] Data;
     }
 
     /// <summary>
@@ -58,6 +60,36 @@ namespace Intercolonial.Core
         /// Negativo: a prestação de contas na volta, com uma a menos que as remessas feitas (-1: nenhuma).
         /// </summary>
         public int Proxy;
+        /// <summary>Fiado: o que quem recebe agora paga depois, e em quantos ciclos. Null: não é fiado.</summary>
+        public List<Good> Promise; public int Due;
+        /// <summary>No fiado, quem fica devendo sou eu.</summary>
+        public bool Owes;
+        /// <summary>A dívida que esta entrega paga, ou zero.</summary>
+        public ulong Pays;
+        /// <summary>Aposta: a mercadoria dos dois fica guardada até se saber quem acertou. Null: não é aposta.</summary>
+        public Bet Bet;
+        /// <summary>O fim da aposta: 0, ainda não se sabe; 1, aconteceu; 2, não aconteceu; 3, anulada; 4, anulada só por mim.</summary>
+        public int Result;
+        /// <summary>Aposta fechada, esperando o resultado.</summary>
+        public bool Held => Bet != null && Result == 0 && State == DealState.Shipping;
+        /// <summary>A aposta acabou e eu acertei.</summary>
+        public bool Won => Bet != null && (Result == 1 || Result == 2) && Result == 1 == Bet.Yes;
+        /// <summary>Como a pessoa viaja: 0, pela cabine; 1, escondida numa carga; 2, pedindo abrigo; 3, devolvida. Só a primeira precisa de cabine, e a 1 e a 3 ninguém aceita: acontecem. Sem pessoa: 4, o que um pirata levou; 5, um pedágio.</summary>
+        public byte Way;
+        /// <summary>Quem propôs pagou escolta para as duas cargas.</summary>
+        public bool Escort;
+        /// <summary>Já tentaram interceptar esta carga. Uma vez basta.</summary>
+        public bool Raided;
+        /// <summary>O que os piratas tiraram daqui. Para quem me mandou a carga, ela continua inteira.</summary>
+        public List<Good> Lost;
+        /// <summary>Num roubo: a carga de onde saiu.</summary>
+        public ulong Source;
+        /// <summary>Num roubo que este save ainda não tinha visto: o que o pirata já levou e ainda está aqui. Null: nada.</summary>
+        public List<Good> Owing;
+        /// <summary>Colônias que viraram rivais com esta carga já em viagem: destas ela está a salvo.</summary>
+        internal List<ulong> Safe = new List<ulong>();
+        /// <summary>Aconteceu entre eu aceitar e a confirmação chegar.</summary>
+        internal bool Early;
         internal bool Bound => Closed || State == DealState.Accepted;
     }
 
@@ -74,6 +106,8 @@ namespace Intercolonial.Core
         public List<Good> Give = new List<Good>(), Get = new List<Good>();
         /// <summary>Remessas que ainda faltam, ou <see cref="Forever"/>.</summary>
         public int Left;
+        /// <summary>Cada remessa paga a própria escolta. Sem carvão, vai sem.</summary>
+        public bool Escort;
         /// <summary>Tempo de jogo até a próxima remessa. Só quem propôs conta.</summary>
         public double Wait;
         /// <summary>A próxima remessa está na hora e falta mercadoria na minha doca.</summary>
@@ -129,17 +163,19 @@ namespace Intercolonial.Core
         List<Good> Take(List<Good> wanted);
         /// <summary>Entrega a carga que chegou. Devolve o que não coube, ou null.</summary>
         List<Good> Put(List<Good> goods);
-        /// <summary>0: sólido, em doca comum ou ao lado dela. 1: líquido. 2: gás. Estes dois só cabem na doca certa. 3: obra de arte, única.</summary>
+        /// <summary>0: sólido, em doca comum ou ao lado dela. 1: líquido. 2: gás. Estes dois só cabem na doca certa. 3: obra de arte, única. 4: uma pessoa.</summary>
         int Sort(string tag);
-        /// <summary>As docas que tenho: bit 1, líquidos; bit 2, gases.</summary>
+        /// <summary>As docas que tenho: bit 1, líquidos; bit 2, gases; bit 4, cabine.</summary>
         int Docks { get; }
         /// <summary>Carga minha que não vai mais: volta para dentro da doca. Devolve o que não tem mais onde ficar, ou null.</summary>
         List<Good> Return(List<Good> goods);
         bool Tradable(string tag);
+        /// <summary>Tira esta pessoa da colônia, onde quer que esteja. Falso se ela não vive aqui.</summary>
+        bool Recall(string tag, ulong to);
         double TravelTime { get; }
     }
 
-    public enum TradeEvent { Offered, Closed, Refused, Withdrawn, Failed, Arrived, /** Falta mercadoria para a próxima remessa. */ Stalled, /** O outro encerrou o contrato. */ Ended, /** Todas as remessas foram feitas. */ Finished }
+    public enum TradeEvent { Offered, Closed, Refused, Withdrawn, Failed, Arrived, /** Falta mercadoria para a próxima remessa. */ Stalled, /** O outro encerrou o contrato. */ Ended, /** Todas as remessas foram feitas. */ Finished, BetWon, BetLost, BetVoid }
 
     /// <summary>O que se sabe de outra colônia da sala.</summary>
     public sealed class Partner
@@ -166,20 +202,26 @@ namespace Intercolonial.Core
         public int Docks;
         /// <summary>A central dele está ligada.</summary>
         public bool Online;
+        /// <summary>O leilão que ele conduz, se for o anfitrião, e o lance que ele deu.</summary>
+        internal Auction Lot; internal ulong BidId; internal float BidAmount;
+        /// <summary>As cargas dele em viagem, se for rival.</summary>
+        public List<Route> Routes = new List<Route>();
+        /// <summary>Ele tem um rival que não sou eu.</summary>
+        internal bool Hunted;
     }
 
     /// <summary>
     /// Regras da troca, sem depender do jogo. Quem propôs decide: quem aceita tira a própria carga da doca e avisa;
     /// quem propôs tira a dele e confirma. Toda mensagem pode se perder ou repetir: o resumo periódico (Sync) reenvia o que faltar.
     /// </summary>
-    public sealed class Trading
+    public sealed partial class Trading
     {
         public const int MaxKinds = 4, MaxOpen = 6;
         public const float MaxAmount = 20000f;
         const int Keep = 300, Compare = 250, MaxShelf = 80, MaxListed = Keep + 80;
         public const int MaxTimes = 99, MaxNote = 100;
         const double SyncEvery = 3;
-        enum Kind : byte { Sync = 1, Offer, Accept, Commit, Cancel, Ask, Redo, End, Hail }
+        enum Kind : byte { Sync = 1, Offer, Accept, Commit, Cancel, Ask, Redo, End, Hail, Mail, MailAck }
 
         readonly IStock stock;
         readonly Action<ulong, byte[]> send;
@@ -219,7 +261,7 @@ namespace Intercolonial.Core
         /// <summary>Alguém pediu socorro, ou não precisa mais (<see cref="Partner.Sos"/> fica null).</summary>
         public event Action<Partner> Called;
         /// <summary>Alguém da outra colônia puxou conversa pelo rádio.</summary>
-        public event Action<Partner> Hailed;
+        public event Action<Partner, Voice> Hailed;
         /// <summary>Notícia de um contrato: parou por falta de mercadoria, acabou ou foi encerrado.</summary>
         public event Action<TradeEvent, Contract> ContractNews;
 
@@ -232,27 +274,35 @@ namespace Intercolonial.Core
         public bool IsOnline(ulong colony) => OfColony(colony)?.Online == true;
 
         /// <summary>O que ainda posso prometer: a doca menos o que já está em propostas minhas.</summary>
-        public float Free(string tag) => stock.Count(tag) - Deals.Where(d => d.Mine && d.State == DealState.Open && d.Proxy >= 0).SelectMany(d => d.Give).Concat(MyRequest == null ? new List<Good>() : MyRequest.Pay).Where(g => g.Tag == tag).Sum(g => g.Amount);
+        public float Free(string tag) => stock.Count(tag) - Deals.Where(d => d.Mine && d.State == DealState.Open && d.Proxy >= 0 && d.Way != 4).SelectMany(d => d.Give).Concat(MyRequest == null ? new List<Good>() : MyRequest.Pay).Where(g => g.Tag == tag).Sum(g => g.Amount) - (tag == EscortFee.Tag ? EscortFee.Amount * Deals.Count(d => d.Mine && d.State == DealState.Open && d.Escort) : 0);
 
         // ---- decisões do jogador: devolvem null ou o motivo de não dar ----
 
-        public string Propose(ulong player, string name, List<Good> give, List<Good> get, int repeat = 1, string note = "", bool surprise = false)
+        public string Propose(ulong player, string name, List<Good> give, List<Good> get, int repeat = 1, string note = "", bool surprise = false, bool escort = false)
         {
             var p = With(player);
-            if (p == null) return L.T("Sem contato com essa colônia.");
-            if (p.Mismatch) return MismatchText;
-            if (!p.Online) return OffText;
             if (give.Count + get.Count == 0) return L.T("Escolha o que enviar ou receber.");
+            if (p != null && Ties.Find(t => t.Colony == p.Colony) is Tie tie && tie.Now == Stance.Rival && (tie.TheirClosed || tie.Closed)) return tie.Closed ? L.T("Você fechou o comércio com esse rival.") : L.T("Esse rival fechou o comércio com a sua colônia.");
+            if (escort && Free(EscortFee.Tag) - give.Where(g => g.Tag == EscortFee.Tag).Sum(g => g.Amount) < EscortFee.Amount) return L.T("A escolta gasta {0} kg de Carvão da sua doca.", (int)EscortFee.Amount);
             if (!Valid(give) || !Valid(get)) return L.T("No máximo {0} itens de cada lado.", MaxKinds);
             if (give.Any(g => get.Any(o => o.Tag == g.Tag))) return L.T("O mesmo item está dos dois lados.");
             if (repeat != 1 && give.Concat(get).Any(g => stock.Sort(g.Tag) == 3)) return L.T("Cada obra é única: a troca dela não se repete.");
             if (surprise && (get.Count > 0 || repeat != 1)) return L.T("Caixa-surpresa é presente: não pede nada em troca nem se repete.");
             if (surprise && give.Any(g => stock.Sort(g.Tag) == 1 || stock.Sort(g.Tag) == 2)) return L.T("Líquidos e gases vazariam da caixa-surpresa.");
-            if (give.Any(g => Free(g.Tag) < g.Amount - 0.001f)) return L.T("Falta mercadoria na sua doca.");
+            if (repeat != 1 && p != null && Contracts.Count(c => c.Colony == p.Colony) >= MaxOpen) return L.T("Já há contratos demais com essa colônia. Encerre um antes.");
+            return Place(p, new Deal { Give = give, Get = get, Repeat = repeat, Note = Codec.Clip(note ?? "", MaxNote), Surprise = surprise, Escort = escort }, name);
+        }
+
+        /// <summary>O que toda proposta precisa cumprir. Se cumpre, ela sai.</summary>
+        string Place(Partner p, Deal deal, string name)
+        {
+            if (p == null) return L.T("Sem contato com essa colônia.");
+            if (p.Mismatch) return MismatchText;
+            if (!p.Online) return OffText;
+            if (deal.Give.Any(g => Free(g.Tag) < g.Amount - 0.001f)) return L.T("Falta mercadoria na sua doca.");
             if (Deals.Count(d => d.Mine && d.State == DealState.Open && d.Contract == 0 && d.Colony == p.Colony) >= MaxOpen) return L.T("Já há propostas demais esperando resposta.");
-            if ((NoDock(give, p.Docks, false) ?? NoDock(get, stock.Docks, true)) is string no) return no;
-            if (repeat != 1 && Contracts.Count(c => c.Colony == p.Colony) >= MaxOpen) return L.T("Já há contratos demais com essa colônia. Encerre um antes.");
-            var deal = new Deal { Id = newId(), Colony = p.Colony, With = Codec.Clip(name, Codec.MaxName), Mine = true, Give = give, Get = get, Repeat = repeat, Note = Codec.Clip(note ?? "", MaxNote), Surprise = surprise };
+            if (deal.Way == 0 && (NoDock(deal.Give, p.Docks, false) ?? NoDock(deal.Get, stock.Docks, true)) is string no) return no;
+            deal.Id = newId(); deal.Colony = p.Colony; deal.With = Codec.Clip(name, Codec.MaxName); deal.Mine = true; deal.Owes = deal.Promise != null && deal.Get.Count > 0;
             Deals.Add(deal); Changed();
             SendOffer(p, deal);
             return null;
@@ -294,15 +344,21 @@ namespace Intercolonial.Core
         // ---- socorro ----
 
         /// <summary>Avisa a todos que falta o básico. A primeira ajuda que vier chega em instantes.</summary>
+        /// <summary>O "pedido" de uma colônia recém-fundada de novo: cada amigo pode mandar um dote, uma vez.</summary>
+        public const int Dowry = 3;
         public string CallSos(int need)
         {
-            if (MySos != null) return null;
+            if (MySos != null && MySos.Need != Dowry) return null;
+            if (need == Dowry) { if (MySos == null) { MySos = new Request { Id = newId(), Need = need }; Changed(); } return null; }
             if (SosWait > 0) return L.T("O rádio de emergência ainda está esfriando.");
-            MySos = new Request { Id = newId(), Need = need }; Changed();
+            dowry = MySos; MySos = new Request { Id = newId(), Need = need }; Changed();
             return null;
         }
 
-        public void StopSos() { if (MySos != null) { MySos = null; Changed(); } }
+        public void StopSos() { if (MySos != null) { EndSos(); Changed(); } }
+        /// <summary>O dote que ficou esperando enquanto um socorro de verdade está no ar.</summary>
+        Request dowry;
+        void EndSos() { MySos = dowry; dowry = null; }
 
         /// <summary>Manda ajuda a quem pediu socorro: um presente que fecha sozinho e chega na hora.</summary>
         public string Rescue(ulong player, string name, List<Good> goods)
@@ -319,9 +375,6 @@ namespace Intercolonial.Core
             Deals.Add(d); Changed(); SendOffer(p, d);
             return null;
         }
-
-        /// <summary>Um duplicante daqui terminou um papo no rádio: os que ouviram também ganham.</summary>
-        public void Hail() { foreach (var p in partners.Values.Where(p => p.Ready && p.Online).ToList()) send(p.Player, Pack(Kind.Hail, p.Colony, w => w.Write(0UL))); }
 
         // ---- contratos ----
 
@@ -417,6 +470,7 @@ namespace Intercolonial.Core
             {
                 if (x.Pause > 0) x.Pause -= dt;
                 if (partners.Values.Any(p => p.Colony == x.Colony)) { x.Away = 0; continue; }
+                if (Now(x.Colony) == Stance.Rival) continue; // o contrato espera a paz, e o procurador também
                 if ((x.Away += dt) < 30 && !x.Gone) continue; // um tropeço na conexão não é uma saída
                 x.Gone = true; var c = Contracts.FirstOrDefault(y => y.Id == x.Contract);
                 if (!powered || c == null || x.Trips == 0 || x.Rest != null || c.Left >= 0 && x.Done >= c.Left || (x.Wait -= dt) > 0) continue;
@@ -463,7 +517,7 @@ namespace Intercolonial.Core
         {
             foreach (var c in Contracts.ToList())
             {
-                var p = OfColony(c.Colony); if (p == null || !p.Online || p.Mismatch) continue;
+                var p = OfColony(c.Colony); if (p == null || !p.Online || p.Mismatch || Now(c.Colony) == Stance.Rival) continue; // entre rivais, o contrato espera a paz
                 var next = Deals.FirstOrDefault(d => d.Contract == c.Id && d.Proxy == 0 && (d.State == DealState.Open || d.State == DealState.Accepted));
                 if (c.Wait > 0 || (c.Mine ? next != null : next == null || next.State == DealState.Accepted)) continue; // o ritmo vale para os dois lados
                 bool full = Deals.Any(d => d.Rest != null && (d.Contract == c.Id || d.Id == c.Id));
@@ -471,7 +525,7 @@ namespace Intercolonial.Core
                 bool lack = full || why != "" || c.Give.Any(g => Free(g.Tag) < g.Amount - 0.001f);
                 if (!lack && c.Mine)
                 {
-                    next = new Deal { Id = newId(), Colony = c.Colony, With = c.With, Mine = true, Give = Copy(c.Give), Get = Copy(c.Get), Contract = c.Id };
+                    next = new Deal { Id = newId(), Colony = c.Colony, With = c.With, Mine = true, Give = Copy(c.Give), Get = Copy(c.Get), Contract = c.Id, Escort = c.Escort && Free(EscortFee.Tag) - c.Give.Where(g => g.Tag == EscortFee.Tag).Sum(g => g.Amount) >= EscortFee.Amount };
                     Deals.Add(next); Changed(); SendOffer(p, next);
                 }
                 else if (!lack) lack = Accept(next) != null;
@@ -490,12 +544,12 @@ namespace Intercolonial.Core
             if (d.Proxy != 0)
             {
                 var c = Of(d); if (d.Proxy > 0 || c == null) return;
-                if (d.Proxy < -1) c.Wait = stock.TravelTime;
+                if (d.Proxy < -1) c.Wait = Pace(d.Colony);
                 if (c.Left > 0 && (c.Left = Math.Max(0, c.Left - (-1 - d.Proxy))) == 0) { Remove(c); ContractNews?.Invoke(TradeEvent.Finished, c); }
                 return;
             }
             if (d.Contract == 0 && d.Repeat != 1 && !Contracts.Any(c => c.Id == d.Id))
-                Contracts.Add(new Contract { Id = d.Id, Colony = d.Colony, With = d.With, Mine = d.Mine, Give = Copy(give), Get = Copy(get), Left = d.Repeat < 0 ? Contract.Forever : d.Repeat - 1, Wait = stock.TravelTime });
+                Contracts.Add(new Contract { Id = d.Id, Colony = d.Colony, With = d.With, Mine = d.Mine, Give = Copy(give), Get = Copy(get), Left = d.Repeat < 0 ? Contract.Forever : d.Repeat - 1, Escort = d.Escort, Wait = stock.TravelTime });
             var of = Of(d); if (of == null) return;
             of.Wait = stock.TravelTime; of.Lack = false; of.Why = "";
             if (of.Left > 0 && --of.Left == 0) { Remove(of); ContractNews?.Invoke(TradeEvent.Finished, of); }
@@ -508,10 +562,11 @@ namespace Intercolonial.Core
             if (p == null) return L.T("Sem contato com essa colônia.");
             if (p.Mismatch) return MismatchText;
             if (!p.Online) return OffText;
+            if (d.Bet != null && d.Bet.Here && !Fair(d.Bet)) return L.T("Essa aposta não vale mais.");
             if (d.Give.Any(g => Free(g.Tag) < g.Amount - 0.001f)) return L.T("Falta mercadoria na sua doca.");
-            if (d.Proxy >= 0 && NoDock(d.Get, stock.Docks, true) is string no) return no; // o que é meu volta de qualquer jeito, e espera se preciso
+            if (d.Proxy >= 0 && d.Way == 0 && NoDock(d.Get, stock.Docks, true) is string no) return no; // o que é meu volta de qualquer jeito, e espera se preciso
             var taken = stock.Take(d.Give);
-            if (taken != null && !Same(d.Give, taken)) { stock.Return(taken); taken = null; }
+            if (taken != null && !Same(d.Give, taken)) { Shelve(d, taken); taken = null; }
             if (taken == null) return L.T("Falta mercadoria na sua doca.");
             d.Give = taken; d.State = DealState.Accepted; Changed();
             SendGoods(p, Kind.Accept, d);
@@ -539,7 +594,7 @@ namespace Intercolonial.Core
             {
                 var o = p.Owed[id]; var d = Deals.FirstOrDefault(x => x.Id == id && x.Colony == p.Colony);
                 if (d == null) Deals.Add(d = new Deal { Id = id, Colony = p.Colony, With = o.With, Mine = o.Mine });
-                d.Repeat = o.Repeat; d.Contract = o.Contract; d.Proxy = o.Proxy; d.Get = o.Get; d.Terms = o.Terms; d.TermsGet = o.TermsGet;
+                d.Repeat = o.Repeat; d.Contract = o.Contract; d.Proxy = o.Proxy; d.Promise = o.Promise; d.Due = o.Due; d.Owes = o.Owes; d.Pays = o.Pays; d.Bet = o.Bet; d.Way = o.Way; d.Escort = o.Escort; d.Source = o.Source; d.Get = o.Get; d.Terms = o.Terms; d.TermsGet = o.TermsGet;
                 d.Give = new List<Good>();
                 var mine = o.Proxy < 0 && o.Mine ? Proxies.FirstOrDefault(x => x.Contract == o.Contract && x.Colony == p.Colony) : null;
                 if (mine != null)
@@ -567,9 +622,24 @@ namespace Intercolonial.Core
                 // A entrega ainda estava a caminho deste save, e as contas já foram prestadas: pago da doca agora, e ela chega para mim.
                 var late = o.Proxy < 0 && o.Mine ? Deals.LastOrDefault(x => x.Contract == o.Contract && x.Colony == p.Colony && !x.Mine && x.Proxy > 0 && x.State == DealState.Accepted) : null;
                 if (late != null) { late.Proxy = 0; late.Contract = 0; }
+                if (Moving(o))
+                {
+                    // Gente não se paga em parte: quem foi embora vai de novo, e quem veio chega de novo.
+                    d.Give = o.Give; d.Paid = 1; p.Missing.Remove(id); p.Owed.Remove(id);
+                    foreach (var g in o.Give) Leave(g.Tag, p.Colony);
+                    Close(d, o.Get, true);
+                    if (o.Get.Count(g => gone.Remove(g.Tag)) > 0) { d.State = DealState.Done; d.Left = 0; Changed(); }
+                    continue;
+                }
+                if (o.Way == 4)
+                {
+                    // Voltei para antes de um roubo: o que o pirata levou ainda está aqui, no caminho ou na doca, e sai assim que aparecer.
+                    d.Give = o.Give; d.Owing = Left(o.Give.Select(g => Slice(g, g.Amount)).ToList()); d.Rest = null; p.Missing.Remove(id); p.Owed.Remove(id);
+                    Close(d, o.Get, true); Collect(d); continue;
+                }
                 foreach (var g in o.Give.GroupBy(g => g.Tag))
                 {
-                    float n = Math.Min(g.Sum(x => x.Amount), Free(g.Key));
+                    float n = Math.Min(g.Sum(x => x.Amount) - d.Give.Where(x => x.Tag == g.Key).Sum(x => x.Amount), Free(g.Key));
                     if (n > 0.001f) d.Give.AddRange(stock.Take(new List<Good> { new Good { Tag = g.Key, Amount = n } }) ?? new List<Good>());
                 }
                 float due = o.Give.Sum(g => g.Amount); d.Paid = due <= 0 ? 1 : Math.Min(1, d.Give.Sum(g => g.Amount) / due);
@@ -588,6 +658,7 @@ namespace Intercolonial.Core
             for (int kind = 1; kind <= 2; kind++)
                 if ((docks & kind) == 0 && goods.Any(g => stock.Sort(g.Tag) == kind))
                     return mine ? L.T("Para receber isso, construa uma Doca de {0}.", kind == 1 ? L.T("Líquidos") : L.T("Gases")) : L.T("A outra colônia ainda não tem Doca de {0}.", kind == 1 ? L.T("Líquidos") : L.T("Gases"));
+            if ((docks & 4) == 0 && goods.Any(g => stock.Sort(g.Tag) == 4)) return mine ? L.T("Para receber alguém, construa uma Cabine de Viagem.") : L.T("A outra colônia ainda não tem Cabine de Viagem.");
             return null;
         }
 
@@ -599,7 +670,7 @@ namespace Intercolonial.Core
         /// <param name="players">Jogadores da sala que estão numa colônia com central.</param>
         public void Pump(double now, ICollection<ulong> players, bool online)
         {
-            powered = online;
+            powered = online; around = players;
             foreach (var gone in partners.Keys.Where(k => !players.Contains(k)).ToList()) 
             {
                 var p = partners[gone]; partners.Remove(gone); Changed();
@@ -615,6 +686,7 @@ namespace Intercolonial.Core
                 partners.TryGetValue(id, out var p);
                 send(id, Summary(online, p));
                 if (p != null && p.Missing.Count > 0 && !p.CanSettle) Ask(p);
+                if (online && p != null && p.Ready) SendMail(p);
             }
         }
 
@@ -626,19 +698,22 @@ namespace Intercolonial.Core
         {
             foreach (var c in Contracts) if (c.Wait > 0) c.Wait -= dt;
             if (SosWait > 0) SosWait -= dt;
-            RunProxies(dt);
+            if (RaidWait > 0) RaidWait -= dt;
+            RunProxies(dt); RunDebts(dt); RunTies(dt); RunAuction(dt);
             if ((retry -= dt) <= 0)
             {
                 retry = 5;
                 foreach (var x in Proxies.Where(x => x.Rest != null)) { x.Rest = Left(stock.Put(x.Rest)); if (x.Rest == null) Version++; }
-                foreach (var d in Deals.Where(d => d.Rest != null).ToList()) { float was = d.Rest.Sum(g => g.Amount); d.Rest = Left(stock.Put(d.Rest)); if (d.Rest == null || Math.Abs(was - d.Rest.Sum(g => g.Amount)) > 0.001f) Version++; }
+                foreach (var d in Deals.Where(d => d.Owing != null).ToList()) Collect(d);
+                foreach (var d in Deals.Where(d => d.Rest != null).ToList()) { float was = d.Rest.Sum(g => g.Amount); d.Rest = Left(stock.Put(d.Rest)); if (d.Rest == null || Math.Abs(was - d.Rest.Sum(g => g.Amount)) > 0.001f) Version++; if (d.Rest == null && d.State == DealState.Done && Moving(d)) Happened?.Invoke(TradeEvent.Arrived, d); }
             }
             foreach (var d in Deals.Where(d => d.State == DealState.Shipping).ToList())
-                if ((d.Left -= dt) <= 0)
+                if (d.Held) { d.Left -= dt; if (d.Left <= 0 && d.Bet.Here) Resolve(d, 2); } // o prazo acabou e não aconteceu
+                else if ((d.Left -= dt) <= 0)
                 {
                     d.State = DealState.Done; d.Left = 0; Changed();
-                    d.Rest = Left(stock.Put(d.Get));
-                    Happened?.Invoke(TradeEvent.Arrived, d);
+                    d.Rest = Left(stock.Put(d.Rest == null ? d.Get : d.Rest.Concat(d.Get).ToList()));
+                    if (d.Rest == null || !Moving(d)) Happened?.Invoke(TradeEvent.Arrived, d); // quem ainda está na porta não chegou
                 }
         }
 
@@ -649,7 +724,7 @@ namespace Intercolonial.Core
             for (int over = Deals.Count(d => d.State == DealState.Ended && d.Rest == null) - 30; over > 0; over--) Deals.Remove(Deals.First(d => d.State == DealState.Ended && d.Rest == null));
             // A conta é por colônia: muitas trocas com uma não podem apagar as que se tem com outra.
             foreach (var g in Deals.Where(d => d.State == DealState.Done && d.Rest == null).GroupBy(d => d.Colony).Where(g => g.Count() > Keep).ToList())
-                foreach (var old in g.Take(g.Count() - Keep).Where(d => !Pending(d)).ToList()) Deals.Remove(old);
+                foreach (var old in g.Take(g.Count() - Keep).Where(d => !Pending(d) && d.Owing == null).ToList()) Deals.Remove(old);
         }
 
         /// <summary>Deixei com o procurador e ele ainda não prestou contas: sem este registro, eu recusaria a volta.</summary>
@@ -658,22 +733,31 @@ namespace Intercolonial.Core
         /// <summary>A troca acaba e a minha carga volta. Se a doca dela não existe mais, espera por outra.</summary>
         void Undo(Deal d) { d.State = DealState.Ended; d.Rest = Left(stock.Return(d.Give) ?? new List<Good>()); Changed(); }
 
-        void End(Deal d) { d.State = DealState.Ended; Changed(); }
+        void End(Deal d) { d.State = DealState.Ended; if (d.Way == 4 && d.Mine) d.Rest = Left(stock.Return(d.Give)); Changed(); } // o pirata não pôde receber: a carga aparece na doca do dono
 
         void Close(Deal d, List<Good> incoming, bool quiet = false)
         {
             List<Good> give = d.Terms ?? d.Give, get = d.TermsGet ?? d.Get; d.Terms = d.TermsGet = null;
-            d.Get = incoming; d.State = DealState.Shipping; d.Total = d.Left = incoming.Count == 0 ? 0 : d.Fast || d.Proxy < 0 ? 5 : stock.TravelTime;
+            d.Get = incoming; d.State = DealState.Shipping; d.Total = d.Left = incoming.Count == 0 ? 0 : d.Fast || d.Proxy < 0 ? 5 : Pace(d.Colony);
             if (incoming.Count == 0) d.State = DealState.Done; // presente: nada a receber
+            if (d.Bet != null) d.Total = d.Left = d.Bet.Cycles * 600.0;
             if (d.Proxy > 0 && !d.Mine)
             {
                 // Não é para mim: fica guardado para as remessas.
                 var c = Of(d); d.State = DealState.Done; d.Left = d.Total = 0;
-                Proxies.Add(new Proxy { Contract = d.Contract, Colony = d.Colony, With = d.With, Trips = c == null ? 0 : d.Proxy, Held = Together(incoming), Each = c == null ? new List<Good>() : Copy(c.Give), Wait = stock.TravelTime });
+                Proxies.Add(new Proxy { Contract = d.Contract, Colony = d.Colony, With = d.With, Trips = c == null ? 0 : d.Proxy, Held = Together(incoming), Each = c == null ? new List<Good>() : Copy(c.Give), Wait = Pace(d.Colony) });
             }
-            Count(d, give, get); // depois de fechada: encerrar o contrato só desfaz o que ainda é proposta
+            foreach (var x in Deals.Where(x => x.Owing != null && x.Source == d.Id).ToList()) Collect(x);
+            Owe(d); Count(d, give, get); // depois de fechada: encerrar o contrato só desfaz o que ainda é proposta
             Changed();
-            if (!quiet) Tell(TradeEvent.Closed, d);
+            if (!quiet) { foreach (var g in incoming) gone.Remove(g.Tag); Tell(TradeEvent.Closed, d); }
+            if (d.Early && d.Held) Resolve(d, 1);
+        }
+
+        /// <summary>Tirei da doca e não serviu: volta. O que não couber espera à parte, sem se misturar com a troca.</summary>
+        void Shelve(Deal d, List<Good> goods)
+        {
+            var rest = Left(stock.Return(goods)); if (rest != null) Deals.Add(new Deal { Id = newId(), Colony = d.Colony, With = d.With, Give = goods, State = DealState.Ended, Rest = rest });
         }
 
         /// <summary>A minha carga não vai mais: volta para a doca.</summary>
@@ -690,11 +774,11 @@ namespace Intercolonial.Core
         void Tell(TradeEvent e, Deal d) { if (d.Contract == 0 || e == TradeEvent.Arrived) Happened?.Invoke(e, d); }
 
         bool Valid(List<Good> l) => l.Count <= MaxKinds && l.Select(g => g.Tag).Distinct().Count() == l.Count
-            && l.All(g => g.Amount > 0 && g.Amount <= MaxAmount && stock.Tradable(g.Tag));
+            && l.All(g => g.Amount > 0 && g.Amount <= MaxAmount && !People.Is(g.Tag) && stock.Tradable(g.Tag));
 
         /// <summary>A carga que chegou pela rede é a combinada?</summary>
         static bool Same(List<Good> agreed, List<Good> sent) =>
-            sent.All(g => g.Amount > 0 && g.Temp > 0 && g.Temp < 10000 && agreed.Any(a => a.Tag == g.Tag))
+            sent.All(g => g.Amount > 0 && g.Temp > 0 && g.Temp < 10000 && (!People.Is(g.Tag) || People.Whole(g)) && agreed.Any(a => a.Tag == g.Tag))
             && agreed.All(a => Math.Abs(sent.Where(g => g.Tag == a.Tag).Sum(g => (double)g.Amount) - a.Amount) < 0.01 + a.Amount * 0.0001);
 
         // ---- mensagens ----
@@ -717,14 +801,15 @@ namespace Intercolonial.Core
             var list = p == null ? new List<Deal>() : Deals.Where(d => d.Colony == p.Colony).ToList();
             if (list.Count > MaxListed) list.RemoveRange(0, list.Count - MaxListed);
             w.Write((ushort)list.Count);
-            foreach (var d in list) { w.Write(d.Id); w.Write((byte)d.State); }
+            foreach (var d in list) { w.Write(d.Id); w.Write((byte)((int)d.State | d.Result << 4)); }
             var mine = p == null ? new List<Contract>() : Contracts.Where(c => c.Colony == p.Colony).ToList();
             w.Write((byte)mine.Count); foreach (var c in mine) { w.Write(c.Id); w.Write((byte)(c.Full ? 2 : c.Why != "" ? 3 : c.Lack ? 1 : 0)); }
             bool seek = MyRequest != null && online; w.Write(seek); if (seek) WriteRequest(w, MyRequest);
             bool sos = MySos != null && online; w.Write(sos); if (sos) WriteRequest(w, MySos);
+            WriteNear(w, p, online);
         });
 
-        void SendOffer(Partner p, Deal d) => send(p.Player, Pack(Kind.Offer, p.Colony, w => { w.Write(d.Id); WriteGoods(w, d.Give); WriteGoods(w, d.Get); w.Write(d.Repeat); w.Write(d.Contract); w.Write(d.Request); w.Write(d.Note); w.Write(d.Surprise); w.Write(d.Proxy); }));
+        void SendOffer(Partner p, Deal d) => send(p.Player, Pack(Kind.Offer, p.Colony, w => { w.Write(d.Id); WriteGoods(w, d.Give); WriteGoods(w, d.Get); w.Write(d.Repeat); w.Write(d.Contract); w.Write(d.Request); w.Write(d.Note); w.Write(d.Surprise); w.Write(d.Proxy); WriteExtra(w, d); }));
         void SendGoods(Partner p, Kind k, Deal d) => send(p.Player, Pack(k, p.Colony, w => { w.Write(d.Id); WriteGoods(w, d.Give); }));
         void SendCancel(Partner p, ulong id, bool failed) => send(p.Player, Pack(Kind.Cancel, p.Colony, w => { w.Write(id); w.Write(failed); }));
 
@@ -750,26 +835,28 @@ namespace Intercolonial.Core
                             ulong want = r.ReadUInt64(); var o = Deals.FirstOrDefault(x => x.Id == want && x.Colony == from && x.Closed);
                             if (o == null) continue;
                             // Paguei só uma parte ao acertar: também só cobro essa parte. Quem não teve culpa não sai no prejuízo.
-                            var owes = o.Paid >= 1 ? o.Get : Part(o.Get, o.Paid);
+                            var owes = o.Lost == null ? o.Get : Together(o.Get.Concat(o.Lost).Select(g => Slice(g, g.Amount))); if (o.Paid < 1) owes = Part(owes, o.Paid);
                             // O contrato só volta se ainda existir deste lado.
                             var c = Contracts.FirstOrDefault(x => x.Id == o.Id && x.Colony == from);
-                            send(player, Pack(Kind.Redo, from, w => { w.Write(o.Id); w.Write(o.Mine); WriteGoods(w, o.Give); WriteGoods(w, owes); w.Write(c == null ? 1 : o.Repeat); w.Write(o.Contract); w.Write(o.Proxy); WriteGoods(w, c?.Give ?? o.Give); WriteGoods(w, c?.Get ?? owes); }));
+                            send(player, Pack(Kind.Redo, from, w => { w.Write(o.Id); w.Write(o.Mine); WriteGoods(w, o.Give); WriteGoods(w, owes); w.Write(c == null ? 1 : o.Repeat); w.Write(o.Contract); w.Write(o.Proxy); WriteGoods(w, c?.Give ?? o.Give); WriteGoods(w, c?.Get ?? owes); WriteExtra(w, o); }));
                         }
                         return;
                     }
                     ulong id = r.ReadUInt64();
                     if (kind == Kind.Redo)
                     {
-                        bool his = r.ReadBoolean(); var gave = ReadGoods(r); var got = ReadGoods(r); int repeat = Times(r); ulong contract = r.ReadUInt64(); int proxy = r.ReadInt32(); var full = ReadGoods(r); var mine = ReadGoods(r);
-                        if (!p.Missing.Contains(id) || !gave.Concat(got).All(g => g.Amount > 0 && g.Amount <= Limit(proxy) * 1.001f && g.Temp > 0 && g.Temp < 10000 && stock.Tradable(g.Tag))) return;
-                        p.Owed[id] = new Deal { Id = id, Colony = from, With = Codec.Clip(name, Codec.MaxName), Mine = !his, Give = got, Get = gave, Repeat = repeat, Contract = contract, Proxy = proxy, Terms = mine, TermsGet = full }; Version++;
+                        bool his = r.ReadBoolean(); var gave = ReadGoods(r); var got = ReadGoods(r); int repeat = Times(r); ulong contract = r.ReadUInt64(); int proxy = r.ReadInt32(); var full = ReadGoods(r); var mine = ReadGoods(r); var extra = new Deal(); ReadExtra(r, extra, true);
+                        if (!p.Missing.Contains(id) || !gave.Concat(got).All(g => g.Amount > 0 && g.Amount <= Limit(proxy) * 1.001f && g.Temp > 0 && g.Temp < 10000 && (!People.Is(g.Tag) || People.Whole(g) && Fits(g)) && stock.Tradable(g.Tag))) return;
+                        p.Owed[id] = new Deal { Id = id, Colony = from, With = Codec.Clip(name, Codec.MaxName), Mine = !his, Give = got, Get = gave, Repeat = repeat, Contract = contract, Proxy = proxy, Terms = mine, TermsGet = full, Promise = extra.Promise, Due = extra.Due, Owes = extra.Owes, Pays = extra.Pays, Bet = extra.Bet, Way = extra.Way, Escort = extra.Escort, Source = extra.Source }; Version++;
                         return;
                     }
+                    if (kind == Kind.Mail) { OnMail(p, id, r); return; }
+                    if (kind == Kind.MailAck) { if (Outbox.RemoveAll(l => l.Id == id && l.Colony == from) > 0) nextSync = 0; return; }
+                    if (kind == Kind.Hail) { OnHail(p, id, r); return; }
                     var d = Deals.FirstOrDefault(x => x.Id == id && x.Colony == from);
-                    if (kind == Kind.Offer) { var a = ReadGoods(r); var b = ReadGoods(r); OnOffer(p, name, id, d, a, b, Times(r), r.ReadUInt64(), r.ReadUInt64(), Codec.Clip(r.ReadString(), MaxNote), r.ReadBoolean(), r.ReadInt32()); }
+                    if (kind == Kind.Offer) { var a = ReadGoods(r); var b = ReadGoods(r); OnOffer(p, name, id, d, a, b, Times(r), r.ReadUInt64(), r.ReadUInt64(), Codec.Clip(r.ReadString(), MaxNote), r.ReadBoolean(), r.ReadInt32(), r); }
                     else if (kind == Kind.Accept) OnAccept(p, id, d, ReadGoods(r));
-                    else if (kind == Kind.Commit) { var g = ReadGoods(r); if (d != null && !d.Mine && d.State == DealState.Accepted && Same(d.Get, g)) Close(d, g); }
-                    else if (kind == Kind.Hail) { if (p.Online) Hailed?.Invoke(p); }
+                    else if (kind == Kind.Commit) { var g = ReadGoods(r); if (d != null && !d.Mine && d.State == DealState.Accepted && Same(d.Get, g) && g.All(x => !People.Is(x.Tag) || People.Whole(x) && Fits(x))) Close(d, g); }
                     else if (kind == Kind.End) { var c = Contracts.FirstOrDefault(x => x.Id == id && x.Colony == from); if (c != null) { Remove(c); ContractNews?.Invoke(TradeEvent.Ended, c); } }
                     else if (kind == Kind.Cancel && d != null) OnCancel(d, r.ReadBoolean());
                 }
@@ -777,12 +864,31 @@ namespace Intercolonial.Core
             catch (Exception e) when (e is IOException || e is ArgumentException || e is FormatException) { }
         }
 
-        void OnOffer(Partner p, string name, ulong id, Deal d, List<Good> theirs, List<Good> mine, int repeat, ulong contract, ulong request, string note, bool surprise, int proxy)
+        void OnOffer(Partner p, string name, ulong id, Deal d, List<Good> theirs, List<Good> mine, int repeat, ulong contract, ulong request, string note, bool surprise, int proxy, BinaryReader r)
         {
             if (d != null) return;
             if (proxy != 0) { OnProxy(p, id, name, theirs, mine, contract, proxy); return; }
-            if (!Valid(theirs) || !Valid(mine) || theirs.Count + mine.Count == 0 || Deals.Count(x => !x.Mine && x.State == DealState.Open && x.Contract == 0 && x.Colony == p.Colony) >= MaxOpen + 2) { SendCancel(p, id, true); return; }
+            bool person = theirs.Concat(mine).Any(g => People.Is(g.Tag));
+            if (!person && (!Valid(theirs) || !Valid(mine)) || Deals.Count(x => !x.Mine && x.State == DealState.Open && x.Contract == 0 && x.Colony == p.Colony) >= MaxOpen + 2) { SendCancel(p, id, true); return; }
             d = new Deal { Id = id, Colony = p.Colony, With = Codec.Clip(name, Codec.MaxName), Give = mine, Get = theirs, Repeat = repeat, Contract = contract, Request = request, Note = note, Surprise = surprise && mine.Count == 0 && contract == 0 && request == 0 };
+            ReadExtra(r, d, true);
+            if (person ? !Traveler(d) || !Fits(d.Get[0]) || !stock.Tradable(d.Get[0].Tag) : !ExtraOk(d)) { SendCancel(p, id, true); return; }
+            if (d.Way == 4 || d.Way == 5) { Deals.Add(d); if (Accept(d) != null) { d.State = DealState.Ended; Changed(); SendCancel(p, id, true); } return; }
+            if (!person && request == 0 && contract == 0 && d.Pays == 0 && Ties.Any(t => t.Colony == p.Colony && t.Closed)) { SendCancel(p, id, false); return; }
+            if (person && (d.Way == 1 || d.Way == 3)) { Deals.Add(d); if (Accept(d) != null) { d.State = DealState.Ended; Changed(); SendCancel(p, id, true); } return; }
+            if (d.Pays != 0)
+            {
+                // Pagamento de fiado: é o que já foi combinado, e entra sozinho.
+                var debt = Debts.FirstOrDefault(x => x.Id == d.Pays && x.Colony == p.Colony && !x.Mine);
+                if (debt == null || mine.Count > 0 || !SameTerms(debt.Goods, theirs)) 
+                {
+                    // Já perdoei, e ele voltou para um save que ainda não sabe: conto de novo.
+                    if (debt == null && Deals.Any(x => x.Id == d.Pays && x.Colony == p.Colony && x.Closed && x.Promise != null && !x.Owes)) Post(p.Colony, "forgive", d.Pays.ToString());
+                    SendCancel(p, id, true); return;
+                }
+                Deals.Add(d); if (Accept(d) != null) { d.State = DealState.Ended; Changed(); SendCancel(p, id, true); }
+                return;
+            }
             if (contract != 0)
             {
                 var c = Of(d);
@@ -795,9 +901,10 @@ namespace Intercolonial.Core
                 {
                     // Socorro só dá, nunca cobra. O primeiro que chegar encerra o pedido.
                     if (repeat != 1 || mine.Count > 0) { SendCancel(p, id, true); return; }
-                    var call = MySos; Deals.Add(d); MySos = null; d.Fast = true;
-                    if (Accept(d) == null) { SosWait = SosEvery; return; }
-                    MySos = call; d.State = DealState.Ended; Changed(); SendCancel(p, id, true);
+                    if (MySos.Need == Dowry && Deals.Any(x => x.Request == request && x.Colony == p.Colony && x.State != DealState.Ended)) { SendCancel(p, id, true); return; }
+                    var call = MySos; Deals.Add(d); var kept = dowry; if (call.Need != Dowry) EndSos(); d.Fast = true;
+                    if (Accept(d) == null) { if (call.Need != Dowry) SosWait = SosEvery; return; }
+                    MySos = call; dowry = kept; d.State = DealState.Ended; Changed(); SendCancel(p, id, true);
                     return;
                 }
                 var q = MyRequest;
@@ -818,8 +925,11 @@ namespace Intercolonial.Core
         {
             if (d != null && d.Mine && d.Closed) { SendGoods(p, Kind.Commit, d); return; } // a confirmação se perdeu
             if (d == null || !d.Mine || d.State != DealState.Open) { SendCancel(p, id, true); return; }
-            var taken = !Same(d.Get, incoming) ? null : d.Proxy < 0 ? Unload(d) : stock.Take(d.Give);
-            if (taken != null && !Same(d.Give, taken)) { stock.Return(taken); taken = null; }
+            if (d.Bet != null && d.Bet.Here && !Fair(d.Bet)) { End(d); SendCancel(p, id, true); Tell(TradeEvent.Failed, d); return; }
+            if (Moving(d) && !Calm) return; // ele pergunta de novo
+            var taken = !Same(d.Get, incoming) ? null : d.Proxy < 0 ? Unload(d) : d.Way == 4 ? d.Give : stock.Take(d.Give);
+            if (taken != null && !Same(d.Give, taken)) { Shelve(d, taken); taken = null; }
+            if (taken != null && d.Escort && stock.Take(new List<Good> { new Good { Tag = EscortFee.Tag, Amount = EscortFee.Amount } }) == null) { Shelve(d, taken); taken = null; }
             if (taken == null) { End(d); Later(d); SendCancel(p, id, true); Tell(TradeEvent.Failed, d); return; }
             d.Give = taken;
             Close(d, incoming);
@@ -838,7 +948,8 @@ namespace Intercolonial.Core
             var shelf = ReadGoods(r, MaxShelf).Where(g => stock.Tradable(g.Tag)).ToList();
             int n = r.ReadUInt16(); if (n > MaxListed) return;
             var theirs = new List<KeyValuePair<ulong, DealState>>();
-            for (int i = 0; i < n; i++) { ulong id = r.ReadUInt64(); theirs.Add(new KeyValuePair<ulong, DealState>(id, (DealState)r.ReadByte())); }
+            var ends = new Dictionary<ulong, int>();
+            for (int i = 0; i < n; i++) { ulong id = r.ReadUInt64(); int b = r.ReadByte(); theirs.Add(new KeyValuePair<ulong, DealState>(id, (DealState)(b & 15))); if (b >> 4 != 0) ends[id] = b >> 4; }
 
             var contracts = new Dictionary<ulong, int>(); for (int k = r.ReadByte(); k > 0; k--) { ulong id = r.ReadUInt64(); contracts[id] = r.ReadByte(); }
             var seeks = r.ReadBoolean() ? ReadRequest(r) : null;
@@ -852,6 +963,7 @@ namespace Intercolonial.Core
             // Central sem energia não anuncia nada: o pedido que já ouvi continua valendo, e não é novidade quando ela voltar.
             if (online && seeks?.Id != p.Request?.Id) { p.Request = seeks; Version++; if (seeks == null || heard.Add(seeks.Id)) Sought?.Invoke(p); }
             if (online && sos?.Id != p.Sos?.Id) { p.Sos = sos; Version++; if (sos == null || heard.Add(sos.Id)) Called?.Invoke(p); }
+            ReadNear(p, name, r, online);
             bool Closed(DealState s) => s == DealState.Shipping || s == DealState.Done;
             var map = new Dictionary<ulong, DealState>(); foreach (var t in theirs) map[t.Key] = t.Value;
             var mine = Deals.Where(d => d.Colony == colony).ToList();
@@ -862,6 +974,8 @@ namespace Intercolonial.Core
                 var old = theirs.Take(first).Where(t => Closed(t.Value) && !mine.Any(d => d.Id == t.Key)).Select(t => new Deal { Id = t.Key, Colony = colony, With = Codec.Clip(name, Codec.MaxName), State = DealState.Done }).ToList();
                 Deals.InsertRange(0, old); mine.InsertRange(0, old); if (old.Count > 0) Changed();
             }
+            // O pirata já tinha recebido, e só faltava a confirmação chegar neste save.
+            foreach (var d in mine.Where(d => d.Mine && d.Way == 4 && d.State == DealState.Open && map.TryGetValue(d.Id, out var s) && Closed(s))) { d.State = DealState.Done; Changed(); }
             bool before = p.Mismatch;
             p.Behind = mine.Where(d => d.Closed).Reverse().Take(Compare).Any(d => !map.TryGetValue(d.Id, out var s) || !(Closed(s) || s == DealState.Accepted));
             var missing = theirs.Where(t => Closed(t.Value)).Reverse().Take(Compare).Select(t => t.Key).Where(id => !mine.Any(d => d.Id == id && d.Bound)).Reverse().ToList();
@@ -871,6 +985,7 @@ namespace Intercolonial.Core
             if (p.Mismatch != before) { Version++; if (p.Mismatch) Diverged?.Invoke(p); }
             if (p.Shelf.Count != shelf.Count || p.Shelf.Where((g, i) => g.Tag != shelf[i].Tag || g.Amount != shelf[i].Amount).Any()) { p.Shelf = shelf; Version++; }
 
+            foreach (var d in mine) if (ends.TryGetValue(d.Id, out int end) && end <= 3 && d.Bet != null && !d.Bet.Here) { if (d.Held) Resolve(d, end); else if (d.Result == 4) Late(d, end); }
             foreach (var d in mine)
             {
                 bool known = map.TryGetValue(d.Id, out var s);
@@ -897,20 +1012,21 @@ namespace Intercolonial.Core
             using (var ms = new MemoryStream())
             using (var w = new BinaryWriter(ms, Encoding.UTF8))
             {
-                w.Write((byte)2); w.Write(Colony); w.Write(Deals.Count);
+                w.Write((byte)5); w.Write(Colony); w.Write(Deals.Count);
                 foreach (var d in Deals)
                 {
                     w.Write(d.Id); w.Write(d.Colony); w.Write(d.With); w.Write(d.Mine); w.Write((byte)d.State); w.Write(d.Left); w.Write(d.Total);
                     WriteGoods(w, d.Give); WriteGoods(w, d.Get);
-                    w.Write(d.Repeat); w.Write(d.Contract); w.Write(d.Request); w.Write(d.Paid); WriteGoods(w, d.Rest ?? new List<Good>()); w.Write(d.Note); w.Write(d.Surprise); w.Write(d.Fast); w.Write(d.Proxy);
+                    w.Write(d.Repeat); w.Write(d.Contract); w.Write(d.Request); w.Write(d.Paid); WriteGoods(w, d.Rest ?? new List<Good>()); w.Write(d.Note); w.Write(d.Surprise); w.Write(d.Fast); w.Write(d.Proxy); WriteExtra(w, d); w.Write((byte)d.Result); w.Write(d.Raided); WriteGoods(w, d.Lost ?? new List<Good>()); WriteGoods(w, d.Owing ?? new List<Good>()); w.Write((byte)d.Safe.Count); foreach (var x in d.Safe) w.Write(x);
                 }
                 w.Write(Contracts.Count);
-                foreach (var c in Contracts) { w.Write(c.Id); w.Write(c.Colony); w.Write(c.With); w.Write(c.Mine); w.Write(c.Left); w.Write(c.Wait); WriteGoods(w, c.Give); WriteGoods(w, c.Get); }
+                foreach (var c in Contracts) { w.Write(c.Id); w.Write(c.Colony); w.Write(c.With); w.Write(c.Mine); w.Write(c.Left); w.Write(c.Wait); w.Write(c.Escort); WriteGoods(w, c.Give); WriteGoods(w, c.Get); }
                 w.Write(MyRequest != null); if (MyRequest != null) WriteRequest(w, MyRequest);
                 w.Write(MySos != null); if (MySos != null) WriteRequest(w, MySos); w.Write(SosWait);
                 w.Write(Proxies.Count);
                 foreach (var x in Proxies) { w.Write(x.Contract); w.Write(x.Colony); w.Write(x.With); w.Write(x.Trips); w.Write(x.Done); w.Write(x.Wait); w.Write(x.Gone); WriteGoods(w, x.Each); WriteGoods(w, x.Held); WriteGoods(w, x.Owed); WriteGoods(w, x.Rest ?? new List<Good>()); }
                 w.Write(trimmed); w.Write(matched.Count); foreach (var m in matched) w.Write(m);
+                SaveSocial(w);
                 w.Flush();
                 return ms.ToArray();
             }
@@ -918,26 +1034,28 @@ namespace Intercolonial.Core
 
         public void Load(byte[] data)
         {
-            Deals.Clear(); Contracts.Clear(); Proxies.Clear(); MyRequest = MySos = null; SosWait = 0; partners.Clear(); trimmed = false; matched.Clear(); Version++;
+            Deals.Clear(); Contracts.Clear(); Proxies.Clear(); MyRequest = MySos = dowry = null; SosWait = 0; partners.Clear(); gone.Clear(); trimmed = false; matched.Clear(); ClearSocial(); Version++;
             if (data == null || data.Length == 0) return;
             using (var r = new BinaryReader(new MemoryStream(data), Encoding.UTF8))
             {
-                int v = r.ReadByte(); if (v != 1 && v != 2) throw new InvalidDataException(L.T("Registro de trocas de outra versão."));
+                int v = r.ReadByte(); if (v < 1 || v == 3 || v == 4 || v > 5) throw new InvalidDataException(L.T("Registro de trocas de outra versão."));
                 Colony = r.ReadUInt64();
                 for (int n = r.ReadInt32(); n > 0; n--)
                 {
                     var d = new Deal { Id = r.ReadUInt64(), Colony = r.ReadUInt64(), With = r.ReadString(), Mine = r.ReadBoolean(), State = (DealState)r.ReadByte(), Left = r.ReadDouble(), Total = r.ReadDouble(), Give = ReadGoods(r), Get = ReadGoods(r) };
                     if (v >= 2) { d.Repeat = r.ReadInt32(); d.Contract = r.ReadUInt64(); d.Request = r.ReadUInt64(); d.Paid = r.ReadSingle(); d.Rest = Left(ReadGoods(r)); d.Note = r.ReadString(); d.Surprise = r.ReadBoolean(); d.Fast = r.ReadBoolean(); d.Proxy = r.ReadInt32(); }
+                    if (v >= 3) { ReadExtra(r, d, false); d.Result = r.ReadByte(); d.Raided = r.ReadBoolean(); d.Lost = Left(ReadGoods(r)); d.Owing = Left(ReadGoods(r)); for (int k = r.ReadByte(); k > 0; k--) d.Safe.Add(r.ReadUInt64()); }
                     Deals.Add(d); Journal.Know(d.With);
                 }
                 if (v < 2) { trimmed = Deals.Count(d => d.State == DealState.Done) >= 300; return; } // 0.5: só trocas avulsas
                 for (int n = r.ReadInt32(); n > 0; n--)
-                    Contracts.Add(new Contract { Id = r.ReadUInt64(), Colony = r.ReadUInt64(), With = r.ReadString(), Mine = r.ReadBoolean(), Left = r.ReadInt32(), Wait = r.ReadDouble(), Give = ReadGoods(r), Get = ReadGoods(r) });
+                    Contracts.Add(new Contract { Id = r.ReadUInt64(), Colony = r.ReadUInt64(), With = r.ReadString(), Mine = r.ReadBoolean(), Left = r.ReadInt32(), Wait = r.ReadDouble(), Escort = v >= 3 && r.ReadBoolean(), Give = ReadGoods(r), Get = ReadGoods(r) });
                 if (r.ReadBoolean()) MyRequest = ReadRequest(r);
                 if (r.ReadBoolean()) MySos = ReadRequest(r); SosWait = r.ReadDouble();
                 for (int n = r.ReadInt32(); n > 0; n--)
                     Proxies.Add(new Proxy { Contract = r.ReadUInt64(), Colony = r.ReadUInt64(), With = r.ReadString(), Trips = r.ReadInt32(), Done = r.ReadInt32(), Wait = r.ReadDouble(), Gone = r.ReadBoolean(), Each = ReadGoods(r), Held = ReadGoods(r), Owed = ReadGoods(r), Rest = Left(ReadGoods(r)) });
                 trimmed = r.ReadBoolean(); for (int n = r.ReadInt32(); n > 0; n--) matched.Add(r.ReadUInt64());
+                if (v >= 3) LoadSocial(r);
             }
         }
 
@@ -946,17 +1064,18 @@ namespace Intercolonial.Core
 
         static void WriteGoods(BinaryWriter w, List<Good> l)
         {
-            w.Write((byte)l.Count);
-            foreach (var g in l) { w.Write(g.Tag); w.Write(g.Amount); w.Write(g.Temp); w.Write(g.Rot); w.Write(g.Germ); w.Write(g.Germs); }
+            bool people = l.Any(g => g.Data != null); w.Write((byte)(l.Count | (people ? 128 : 0))); // a marca só existe quando há gente
+            foreach (var g in l) { w.Write(g.Tag); w.Write(g.Amount); w.Write(g.Temp); w.Write(g.Rot); w.Write(g.Germ); w.Write(g.Germs); if (people) { w.Write((ushort)(g.Data?.Length ?? 0)); if (g.Data != null) w.Write(g.Data); } }
         }
 
         static List<Good> ReadGoods(BinaryReader r, int max = 40)
         {
-            int n = r.ReadByte(); if (n > max) throw new FormatException();
+            int n = r.ReadByte(); bool people = n > 127; n &= 127; if (n > max) throw new FormatException();
             var l = new List<Good>();
             for (; n > 0; n--)
             {
                 var g = new Good { Tag = Codec.Clip(r.ReadString(), 80), Amount = r.ReadSingle(), Temp = r.ReadSingle(), Rot = r.ReadSingle(), Germ = Codec.Clip(r.ReadString(), 80), Germs = r.ReadInt32() };
+                if (people) { int size = r.ReadUInt16(); if (size > People.MaxData) throw new FormatException(); if (size > 0 && (g.Data = r.ReadBytes(size)).Length < size) throw new FormatException(); }
                 if (float.IsNaN(g.Amount) || float.IsInfinity(g.Amount) || float.IsNaN(g.Temp) || float.IsNaN(g.Rot) || float.IsInfinity(g.Rot)) throw new FormatException();
                 l.Add(g);
             }

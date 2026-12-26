@@ -61,7 +61,7 @@ namespace Intercolonial.Buildings
         {
             if (cycles < 0.1f) return L.T("instantes");
             string n = cycles.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
-            return L.T("{0} ciclo", L.Portuguese() ? n.Replace('.', ',') : n);
+            return n == "1.0" ? L.T("1 ciclo") : L.T("{0} ciclos", L.Portuguese() ? n.Replace('.', ',') : n);
         }
 
         // Com várias docas, a carga sai em uma só: é ela que mostra o aviso.

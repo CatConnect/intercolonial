@@ -33,6 +33,10 @@ namespace Intercolonial.Net
 
         public NetRoom(string compat, bool useSteam)
         {
+#if DEV
+            // Dois jogos no mesmo PC: o segundo precisa de outro número.
+            if (!ulong.TryParse(System.Environment.GetEnvironmentVariable("INTERCOLONIAL_ID"), out lanId))
+#endif
             if (!ulong.TryParse(KPlayerPrefs.GetString(IdKey, ""), out lanId) || lanId == 0)
             {
                 lanId = Match.NewId(); KPlayerPrefs.SetString(IdKey, lanId.ToString()); KPlayerPrefs.Save();

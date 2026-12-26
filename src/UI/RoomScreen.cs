@@ -82,7 +82,7 @@ namespace Intercolonial.UI
             // Procura só enquanto a lista está à vista.
             room.Search((lanPage || !room.HasSteam) && !s.Connected && s.State == SessionState.Off && !room.Busy);
             var found = room.Found;
-            string now = string.Join(",", found.Select(f => f.Id + f.Address + f.Name + f.Players + f.Playing)) + "|" + lanPage + "|" + s.State + "|" + SharedWorld.Siblings + room.Status + "|" + room.Busy + "|" + s.MatchId + "|" + s.HostPoints.LastOrDefault() + "|" + Match.InMenu + "|"
+            string now = string.Join(",", found.Select(f => f.Id + f.Address + f.Name + f.Players + f.Playing)) + "|" + lanPage + "|" + s.State + "|" + SharedWorld.Maps + room.Status + "|" + room.Busy + "|" + s.MatchId + "|" + s.HostPoints.LastOrDefault() + "|" + Match.InMenu + "|"
                 + string.Join(",", s.Players.Select(p => p.Id + p.Name + p.Place + p.Colony + p.Face + "/" + (s.Now - p.LastSeen > 10)));
             if (now != shown)
             {
@@ -140,12 +140,17 @@ namespace Intercolonial.UI
             {
                 var row = Ui.Box(top, "Maps", false, 0, 8);
                 Ui.Size(Ui.Label(row, L.T("Mapa dos amigos"), "style_bodyTextWhite", wrap: false).gameObject, 0, -1, 1);
-                Ui.Button(row, L.T("Irmão do seu"), () => SharedWorld.Siblings = true, SharedWorld.Siblings, 170, 28, L.T("O mesmo asteroide e as mesmas regras, mas cada colônia com um mapa próprio. O que falta em uma pode sobrar na outra: é melhor para trocar."));
-                Ui.Button(row, L.T("Igual ao seu"), () => SharedWorld.Siblings = false, !SharedWorld.Siblings, 170, 28, L.T("Todas as colônias começam no mesmo mapa, com tudo no mesmo lugar."));
+                Ui.Button(row, L.T("Irmão do seu"), () => SharedWorld.Maps = 1, SharedWorld.Maps == 1, 130, 28, L.T("O mesmo asteroide e as mesmas regras, mas cada colônia com um mapa próprio. O que falta em uma pode sobrar na outra: é melhor para trocar."));
+                Ui.Button(row, L.T("Igual ao seu"), () => SharedWorld.Maps = 0, SharedWorld.Maps == 0, 130, 28, L.T("Todas as colônias começam no mesmo mapa, com tudo no mesmo lugar."));
+                Ui.Button(row, L.T("Cada um escolhe"), () => SharedWorld.Maps = 2, SharedWorld.Maps == 2, 150, 28, L.T("Cada colônia escolhe o próprio tipo de asteroide. As regras também são de cada um, e o céu é o mesmo para todos."));
             }
 
             Ui.Button(foot, L.T("Sair da sala"), room.Leave, false, -1, 40);
-            if (!Match.InMenu) Ui.Button(foot, L.T("Voltar"), Deactivate, true, -1, 40);
+            if (!Match.InMenu)
+            {
+                if (SecondChance.Possible) Ui.Button(foot, L.T("Fundar outra colônia"), SecondChance.Ask, false, -1, 40, L.T("Recomeça do zero, na mesma partida e com os mesmos amigos."));
+                Ui.Button(foot, L.T("Voltar"), Deactivate, true, -1, 40);
+            }
             else if (s.MatchId != 0)
             {
                 Ui.Button(foot, L.T("Carregar colônia"), Match.LoadColony, false, -1, 40); Ui.Button(foot, L.T("Nova colônia"), Match.NewColony, same == null, -1, 40);

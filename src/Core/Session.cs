@@ -349,6 +349,9 @@ namespace Intercolonial.Core
             ChatReceived?.Invoke(from, text, colony);
         }
 
+        /// <summary>Algo que se ouviu no rádio, só para a conversa deste PC.</summary>
+        public void Overhear(string text) => Add(new Line { Text = text, Colony = true });
+
         void Note(string text) { Add(new Line { Text = text }); Noted?.Invoke(text); }
 
         void Add(Line line)

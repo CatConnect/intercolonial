@@ -10,7 +10,7 @@ namespace Intercolonial
 {
     public sealed class Mod : UserMod2
     {
-        public const string Version = "0.9.0";
+        public const string Version = "1.5.0";
         public const uint MinBuild = 744825;
         /// <summary>Lida do jogo aberto. Usar a constante direto gravaria aqui dentro a versão do PC que compilou o mod.</summary>
         public static readonly uint Build = System.Convert.ToUInt32(typeof(KleiVersion).GetField("ChangeList").GetRawConstantValue());

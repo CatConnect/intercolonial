@@ -1,7 +1,7 @@
 # Intercolonial: multiplayer between colonies
 
 Everyone runs their own colony. You share one clock, talk over the radio and trade goods.
-2 to 4 players, without the Spaced Out! DLC. Test version 0.9.0.
+2 to 4 players, without the Spaced Out! DLC. Test version 1.5.0.
 
 ## Install (everyone needs the same version)
 
@@ -17,7 +17,7 @@ Spaced Out! must be turned off. The other packs (Frosty, Bionic, Prehistoric and
 
 1. Main menu: **Multiplayer** > **Create Room** > **Invite Friend**.
 2. Your friend accepts the Steam invite with the game open.
-3. The host presses **Start Match** and picks the asteroid and the rules. Everyone else goes straight to choosing their own Duplicants.
+3. The host presses **Start Match** and picks the asteroid and the rules. Everyone else goes straight to choosing their own Duplicants, unless the host set **Everyone picks** in the room.
 
 The Hub only comes with **new** colonies, created with the mod.
 
@@ -31,7 +31,14 @@ Without Steam invites: **Multiplayer** > **Local network or Radmin**. The host c
 - **Ask on the Radio**: tell everyone what you are short on and what you pay.
 - **Gifts**: leave one side empty. Add a note, or seal it all in a mystery crate.
 - **Artwork**: select a finished painting or sculpture, press **Pack Artwork**, and trade it.
-- **Call for help**: shows up in the Hub when food or oxygen runs low.
+- **Call for help**: shows up in the Hub when food or oxygen runs low. You can also send someone to a friend for shelter.
+- **Bets, credit and naming**: challenge the other colony, buy now and pay later, or let a friend name someone.
+- **Travel Cabin** (research): with a powered cabin in both colonies, a Duplicant moves for good. The last one in a colony and Bionic Duplicants cannot board.
+- **Relations**: in the Hub or on the Starmap, pick alliance, neutrality or rivalry. It takes effect one cycle later. Alliance and peace need both sides; rivalry needs one.
+- **Traveling merchant**: shows up in the Hub from time to time. Place a hidden bid. If you lose, you get it all back.
+- **Flags and tolls**: the first to return from a planet leaves a flag there. Set a toll on the Starmap for whoever lands later.
+- **Pirates**: under **Relations** with a rival, see their incoming cargo and try to intercept it. To protect yours, press **Travel with an escort** when trading. If you go back to an older save after a robbery, what the pirates already took still leaves your dock.
+- **Lost your colony?** Under **Multiplayer**, press **Found another colony**. The match goes on.
 
 ## Leaving
 

@@ -45,7 +45,7 @@ namespace Intercolonial
             if (inColony && s.State == SessionState.Hosting && !wasHost && s.MatchId != 0) hostIn = true;
             wasHost = s.State == SessionState.Hosting;
             // Carregou outra colônia: quem criar uma agora recebe o mundo dela.
-            if (inColony && !hostIn && s.State == SessionState.Hosting) s.SetWorld(SharedWorld.Capture());
+            if (inColony && !hostIn && !SecondChance.Pending && s.State == SessionState.Hosting) s.SetWorld(SharedWorld.Capture());
             hostIn = inColony && s.State == SessionState.Hosting;
             if (hub != null) s.SetPoints(hub.Points);
             else if (InMenu) s.SetPoints(new ulong[0]); // o anfitrião ainda vai escolher outro save
@@ -57,6 +57,7 @@ namespace Intercolonial
                 case WorldNews.Go: NewColony(); break;
                 case WorldNews.Warn: SharedWorld.Later += L.T("{0}O anfitrião trocou de mundo. Para jogar no mesmo, volte ao menu e use Multijogador > Nova colônia.\n\nSe preferir, continue nesta colônia: as conversas e as trocas funcionam do mesmo jeito.", (SharedWorld.Later == "" ? "" : "\n\n")); break;
             }
+            SecondChance.Tick(place == Place.Menu, started);
             SharedWorld.Tell();
         }
 

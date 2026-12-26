@@ -51,7 +51,7 @@ namespace Intercolonial.Core
 
     public static class Codec
     {
-        public const byte Protocol = 9;
+        public const byte Protocol = 11;
         /// <summary>Um texto de outro jogador não pode mexer na formatação da tela.</summary>
         public static string Safe(string s) => (s ?? "").Replace('<', '‹').Replace('>', '›').Replace('{', '(').Replace('}', ')').Replace('\n', ' ');
         public const int MaxBytes = 16 * 1024;

@@ -14,9 +14,11 @@ Se o jogo estiver em outra pasta, informe com `-p:GameDir="D:\Steam\steamapps\co
 |---|---|
 | `src/Core` | Sala, relógio, trocas, protocolo e rede local. Não depende do jogo, por isso dá para testar sozinho. |
 | `src/Net` | Liga o `Core` à Steam e à rede local. |
-| `src/Buildings` | Central Intercolonial, Doca de Carga e o estoque das trocas. |
-| `src/UI` | Sala, painel da Central, radar, janela de troca e conversa. |
-| `src/Tech` | Pesquisas Comércio Básico e Frete Rápido. |
+| `src/Buildings` | Central Intercolonial, docas, Cabine de Viagem e o estoque das trocas. |
+| `src/UI` | Sala, painel da Central, radar, janelas de troca e de relações, jornal e conversa. |
+| `src/SpaceMap.cs` | Vizinhos, bandeiras e o céu igual para todos no Mapa Estelar. |
+| `src/Person.cs` | Guarda e recria um duplicante que muda de colônia. |
+| `src/Tech` | As pesquisas do mod. |
 | `src/Patches` | Mudanças no jogo feitas com Harmony. |
 | `src/Dev` | Ferramentas de teste. Só entram com `-p:Dev=true`. |
 | `tests` | Testes do `Core`. |

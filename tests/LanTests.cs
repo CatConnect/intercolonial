@@ -78,7 +78,7 @@ static class LanTests
         Ok(new[] { "", "26.1.2", "26.1.2.300", "1.2.3.4:x", "a b", "1.2.3.4:70000", null, "::1" }.All(t => !LanLink.Parse(t, out _, out _)), "IP incompleto ou errado é recusado");
         // Cada caso espera a rede de verdade: rodam juntos, em portas separadas.
         var cases = new Action[] { () => Play(Ok), () => Cut(Ok), () => Freeze(Ok), () => Silent(Ok), () => Refuse(Ok), () => Garbage(Ok), () => Four(Ok), () => Leaving(Ok), () => Find(Ok) };
-        var ts = cases.Select(c => new Thread(() => { try { c(); } catch (Exception e) { Ok(false, "erro: " + e); } })).ToList();
+        var ts = cases.Select(c => new Thread(() => { double t0 = Now; try { c(); if (Environment.GetEnvironmentVariable("TEMPO") != null) Console.WriteLine("tempo " + c.Method.Name + " " + (Now - t0)); } catch (Exception e) { Ok(false, "erro: " + e); } })).ToList();
         ts.ForEach(t => t.Start()); ts.ForEach(t => t.Join());
     }
 
@@ -191,11 +191,12 @@ static class LanTests
     {
         // Quem sai se despede mesmo com o outro falando sem parar.
         int missed = 0;
-        for (int i = 0; i < 12; i++)
+        var tries = Enumerable.Range(0, 12).Select(i => new Thread(() => // cada tentativa na própria porta, seis de cada vez
         {
-            var (h, g) = Pair(Port + 8); for (int k = 0; k < 400; k++) g.Link.Send(1, new byte[3000]);
-            h.Link.Close(400); bool heard = Until(3, () => g.S.State == SessionState.Off, g); if (!heard) missed++; g.Link.Close();
-        }
+            var (h, g) = Pair(Port + 20 + i); for (int k = 0; k < 400; k++) g.Link.Send(1, new byte[3000]);
+            h.Link.Close(400); bool heard = Until(3, () => g.S.State == SessionState.Off, g); if (!heard) Interlocked.Increment(ref missed); g.Link.Close();
+        })).ToList();
+        foreach (var some in tries.Chunk(6)) { foreach (var t in some) t.Start(); foreach (var t in some) t.Join(); }
         Ok(missed == 0, $"a despedida chega mesmo com dados a caminho ({missed} perdidas)");
         var (a, b) = Pair(Port + 8); b.Link.Close(400); Ok(Until(3, () => a.S.Players.Count == 1, a), "quem sai é tirado da lista na hora");
         var c = new LanPlayer(3, "Caio", false, Port + 8); Until(5, () => c.S.Connected, a, c);

@@ -46,7 +46,7 @@ namespace Intercolonial.Buildings
         protected override void OnCompleteWork(WorkerBase worker)
         {
             base.OnCompleteWork(worker); Give(worker.gameObject);
-            IntercolonialHub.Instance?.Chatted(worker.GetProperName());
+            IntercolonialHub.Instance?.Chatted(worker.GetComponent<MinionIdentity>());
         }
 
         public static void Give(GameObject dupe)

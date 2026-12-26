@@ -28,8 +28,8 @@ namespace Intercolonial
         public static void Show(string text) => Util.KInstantiateUI<ConfirmDialogScreen>(ScreenPrefabs.Instance.ConfirmDialogScreen.gameObject, Global.Instance.globalCanvas, true).PopupConfirmDialog(text, () => { }, null);
 
         const string SiblingsKey = "Intercolonial_Siblings";
-        /// <summary>Preferência de quem cria a sala: cada colônia no próprio mapa, ou todas no mesmo.</summary>
-        public static bool Siblings { get => KPlayerPrefs.GetInt(SiblingsKey, 1) == 1; set { KPlayerPrefs.SetInt(SiblingsKey, value ? 1 : 0); KPlayerPrefs.Save(); } }
+        /// <summary>Preferência de quem cria a sala: 0, todos no mesmo mapa; 1, cada um no próprio; 2, cada um escolhe o asteroide.</summary>
+        public static int Maps { get => KPlayerPrefs.GetInt(SiblingsKey, 1); set { KPlayerPrefs.SetInt(SiblingsKey, value); KPlayerPrefs.Save(); } }
         static int attempt;
 
         /// <summary>O mundo escolhido neste PC. Vazio se não der para descrever.</summary>
@@ -38,7 +38,7 @@ namespace Intercolonial
             try
             {
                 var g = CustomGameSettings.Instance;
-                return g.GetSettingsCoordinate() + "|" + string.Concat(extra.Select(c => g.GetCurrentQualitySetting(c).id == "Enabled" ? "1" : "0")) + (Siblings ? "1" : "0");
+                return g.GetSettingsCoordinate() + "|" + string.Concat(extra.Select(c => g.GetCurrentQualitySetting(c).id == "Enabled" ? "1" : "0")) + Maps;
             }
             catch (Exception) { return ""; } // ainda carregando
         }
@@ -47,7 +47,7 @@ namespace Intercolonial
         public static void Chosen()
         {
             var s = Mod.Room?.Session;
-            if (s == null || s.State != SessionState.Hosting) return;
+            if (s == null || s.State != SessionState.Hosting || SecondChance.Pending) return;
             string world = Capture();
             // Voltou e escolheu outro mapa: é uma partida nova, e quem está no menu vai junto.
             if (s.MatchId == 0 || WorldWatch.Map(world) != WorldWatch.Map(s.World)) s.StartMatch(Match.NewId(), true, world); else s.SetWorld(world);
@@ -58,8 +58,9 @@ namespace Intercolonial
         public static bool NewGame()
         {
             var s = Mod.Room?.Session;
-            if (s == null || s.State != SessionState.Joined) return true;
+            if (s == null || s.State != SessionState.Joined && !SecondChance.Pending) return true;
             if (s.MatchId == 0) { RoomScreen.Open(); return false; }
+            if (WorldWatch.Free(s.World)) return true; // cada um escolhe o próprio asteroide
             string no = L.T("Não foi possível usar o mundo do anfitrião.");
             try
             {
@@ -86,7 +87,7 @@ namespace Intercolonial
 
             g.SetSurvivalDefaults(); g.DisableAllStories(); g.DisableAllMixing();
             g.SetQualitySetting(CustomGameSettingConfigs.ClusterLayout, cluster.filePath);
-            g.SetQualitySetting(CustomGameSettingConfigs.WorldgenSeed, WorldWatch.Siblings(world) ? WorldWatch.Seed(seed, Mod.Room.LocalId, attempt++).ToString() : c[2]);
+            g.SetQualitySetting(CustomGameSettingConfigs.WorldgenSeed, WorldWatch.Siblings(world) ? WorldWatch.Seed(seed, Mod.Room.LocalId, attempt++ + (SecondChance.Pending ? (int)(System.DateTime.UtcNow.Ticks / 10000000 % 1000000000) : 0)).ToString() : c[2]);
             g.ParseAndApplySettingsCode(c[3]); g.ParseAndApplyStoryTraitSettingsCode(c[4]); g.ParseAndApplyMixingSettingsCode(c[5]);
             for (int i = 0; i < extra.Length && i < parts[1].Length; i++) g.SetQualitySetting(extra[i], parts[1][i] == '1' ? "Enabled" : "Disabled");
             // Pacotes que só o anfitrião tem ficam de fora: o asteroide é o mesmo, sem esses extras.

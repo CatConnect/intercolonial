@@ -86,7 +86,7 @@ namespace Intercolonial.Dev
                 case "assets": return AssetNames();
                 case "quit": Application.Quit(); return null;
                 case "load":
-                    if (Game.Instance != null) LoadScreen.ForceStopGame(); SaveLoader.SetActiveSaveFilePath(arg); LoadingOverlay.Load(SaveLoader.LoadScene); return null;
+                    LoadingOverlay.Load(() => { if (Game.Instance != null) LoadScreen.ForceStopGame(); SaveLoader.SetActiveSaveFilePath(arg); Time.timeScale = 0; SaveLoader.LoadScene(); }); return null;
                 case "save": SaveLoader.Instance.Save(arg == "" ? SaveLoader.GetActiveSaveFilePath() : arg); return null;
                 case "speed": SpeedControlScreen.Instance.SetSpeed(int.Parse(arg)); return null;
                 case "pause": SpeedControlScreen.Instance.TogglePause(); return "pausado=" + SpeedControlScreen.Instance.IsPaused;

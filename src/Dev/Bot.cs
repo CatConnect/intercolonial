@@ -24,22 +24,25 @@ namespace Intercolonial.Dev
             public Dictionary<string, float> Have = new Dictionary<string, float>();
             public double TravelTime => 600;
             public float Count(string t) => Have.TryGetValue(t, out var v) ? v : 0;
-            public List<Good> Shelf() { var l = new List<Good>(); foreach (var h in Have) if (h.Value > 0) l.Add(new Good { Tag = h.Key, Amount = h.Value, Germ = Sort(h.Key) == 3 ? Sign : "" }); return l; }
+            public List<Good> Shelf() { var l = new List<Good>(); foreach (var h in Have) if (h.Value > 0 && !People.Is(h.Key)) l.Add(new Good { Tag = h.Key, Amount = h.Value, Germ = Sort(h.Key) == 3 ? Sign : "" }); return l; }
             public bool Tradable(string t) => Buildings.DockStock.Instance.Tradable(t);
             public List<Good> Take(List<Good> w)
             {
                 if (w.Exists(g => Count(g.Tag) < g.Amount)) return null;
+                if (w.Exists(g => People.Is(g.Tag))) return w.ConvertAll(g => { Have.Remove(g.Tag); return new Good { Tag = g.Tag, Amount = 1, Temp = 300, Data = Lives[g.Tag] }; });
                 return w.ConvertAll(g => { Have[g.Tag] -= g.Amount; return new Good { Tag = g.Tag, Amount = g.Amount, Temp = 280, Rot = 1000, Germ = Sort(g.Tag) == 3 ? Sign : "FoodPoisoning", Germs = 500 }; });
             }
             public List<Good> Return(List<Good> l) => Put(l);
-            public List<Good> Put(List<Good> l) { foreach (var g in l) Have[g.Tag] = Count(g.Tag) + g.Amount; return null; }
+            public List<Good> Put(List<Good> l) { foreach (var g in l) { Have[g.Tag] = Count(g.Tag) + g.Amount; if (g.Data != null) Lives[g.Tag] = g.Data; } return null; }
+            public readonly Dictionary<string, byte[]> Lives = new Dictionary<string, byte[]>();
+            public bool Recall(string t, ulong to) => Have.Remove(t);
             public int Sort(string t) => Buildings.DockStock.Instance.Sort(t);
-            public int Docks { get; set; } = 3;
+            public int Docks { get; set; } = 7;
         }
 
         public static bool Playing, Hold, Mute;
         public static double Time = -1, Max = 9;
-        static double last;
+        static double last; public static readonly List<string> Mail = new List<string>();
         static readonly Queue<byte[]> toBot = new Queue<byte[]>(), toGame = new Queue<byte[]>();
 
         sealed class Port : ITransport
@@ -57,6 +60,8 @@ namespace Intercolonial.Dev
             S = new Session(new Port(), "Marina", Mod.Room.Session.Compat); S.SetFace(4);
             if (colony == 0) colony = Match.NewId();
             T = new Trading(colony, Goods, S.SendTrade, Match.NewId);
+            Mail.Clear(); T.Mailed += (p, l) => { Mail.Add(l.Kind + ":" + string.Join("|", l.Text)); if (l.Kind == "name") T.Await(l); };
+            T.Hailed += (p, v) => Mail.Add("voz:" + v.Name + (v.Reply ? " (resposta)" : ""));
             if (Points.Count > 0 && books.TryGetValue(Points[Points.Count - 1], out var book)) T.Load(book);
             S.SaveWanted += (p, auto) => Save(p);
             S.TradeReceived += (from, d) => T.Receive(from, S.Players.Find(p => p.Id == from)?.Colony ?? "", d);

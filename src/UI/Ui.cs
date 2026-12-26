@@ -65,6 +65,26 @@ namespace Intercolonial.UI
             img.sprite = Sprite(sprite); img.type = Image.Type.Sliced; img.color = color;
         }
 
+        /// <summary>Janela no meio da tela, ainda escondida, sem parar o jogo.</summary>
+        public static GameObject Window(string name, float width)
+        {
+            var parent = GameScreenManager.Instance.ssOverlayCanvas.transform.Find("MiddleCenter - InFrontOfEverything");
+            var go = Node(name, parent.gameObject); var r = (RectTransform)go.transform;
+            r.anchorMin = r.anchorMax = r.pivot = new Vector2(0.5f, 0.5f); r.sizeDelta = new Vector2(width, 0); r.anchoredPosition = new Vector2(-60, 20);
+            return go;
+        }
+
+        /// <summary>O fundo e a barra de título de uma janela, com a altura do que houver dentro.</summary>
+        public static GameObject Framed(GameObject go, string title, System.Action close)
+        {
+            var panel = Box(go, "Panel", true, 0, 0, Dark);
+            var fit = go.AddComponent<VerticalLayoutGroup>(); fit.childControlHeight = fit.childControlWidth = true; fit.childForceExpandHeight = false;
+            go.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            TitleBar(panel, title, close); return panel;
+        }
+
+        public static void Say(KButton b, string text) => b.GetComponentInChildren<LocText>().text = text;
+
         public static LayoutElement Size(GameObject go, float w = -1, float h = -1, float flexW = -1)
         {
             var e = go.GetComponent<LayoutElement>() ?? go.AddComponent<LayoutElement>();
@@ -212,12 +232,12 @@ namespace Intercolonial.UI
             for (int i = 0; i < 3; i++) { var b = Node("Bar", box); Paint(b, i < n ? new Color32(158, 209, 112, 255) : new Color32(98, 103, 122, 255), "web_box"); Size(b, 5, 6 + i * 5); b.SetActive(true); }
         }
 
-        public static Sprite Art(string tag) => Buildings.Arts.Is(tag) ? Buildings.Arts.Picture(tag) : Assets.TryGetPrefab(tag) == null ? null : Def.GetUISprite(Assets.GetPrefab(tag)).first;
+        public static Sprite Art(string tag) => Core.People.Is(tag) ? Person.Of(tag)?.Icon : Buildings.Arts.Is(tag) ? Buildings.Arts.Picture(tag) : Assets.TryGetPrefab(tag) == null ? null : Def.GetUISprite(Assets.GetPrefab(tag)).first;
 
         public static void Icon(GameObject parent, string tag, float size)
         {
             var go = Node("Icon", parent); var img = go.AddComponent<Image>();
-            if (Buildings.Arts.Is(tag)) img.sprite = Art(tag);
+            if (Buildings.Arts.Is(tag) || Core.People.Is(tag)) img.sprite = Art(tag);
             else { var art = Def.GetUISprite(Assets.GetPrefab(tag)); img.sprite = art.first; img.color = art.second; }
             img.preserveAspect = true; img.raycastTarget = false;
             Size(go, size, size); go.SetActive(true);

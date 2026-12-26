@@ -15,6 +15,10 @@ namespace Intercolonial.Buildings
             return s;
         }
 
+        static StatusItem seat;
+        public static StatusItem Seat => seat ?? (seat = Make("Seat",
+            o => { var c = (Cabin)o; return c.Called ? L.T("{0} está fazendo a mala", UI.Ui.Safe(c.Who)) : L.T("Viajante a bordo: {0}", UI.Ui.Safe(c.Who)); },
+            o => { var c = (Cabin)o; return L.T("Destino: {0}. A viagem começa quando eles aceitarem.", UI.Ui.Safe(c.Where)); }));
         static StatusItem inbox, full, signed;
         public static StatusItem Signed => signed ?? (signed = Make("Signed", o => ((ArtSignature)o).Text, o => L.T("A assinatura acompanha a obra quando ela muda de colônia.")));
         public static StatusItem Inbox => inbox ?? (inbox = Make("Inbox",

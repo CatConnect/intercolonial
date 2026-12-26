@@ -8,7 +8,7 @@ using UnityEngine;
 namespace Intercolonial.Buildings
 {
     [SerializationConfig(MemberSerialization.OptIn)]
-    public sealed class IntercolonialHub : KMonoBehaviour, ISim200ms
+    public sealed partial class IntercolonialHub : KMonoBehaviour, ISim200ms
     {
         /// <summary>Tempo ligada até captar sinais: meio ciclo. Vale uma vez por colônia e não se perde ao faltar energia.</summary>
         public const float SearchTime = 300f;
@@ -76,10 +76,17 @@ namespace Intercolonial.Buildings
             instance = this;
             Trading = new Trading(Match.NewId(), DockStock.Instance, (to, data) => Mod.Room?.Session.SendTrade(to, data), Match.NewId);
             try { Trading.Load(ledger); }
-            catch (System.Exception e) { Mod.Log("Registro de trocas ilegível: " + e); LedgerBroken = true; }
+            catch (System.Exception e)
+            {
+                Mod.Log("Registro de trocas ilegível: " + e);
+#if !DEV
+                LedgerBroken = true;
+#endif
+            }
             Trading.Happened += OnTrade; Trading.Diverged += OnDiverged; Trading.Sought += OnSought; Trading.Called += OnCalled; Trading.Hailed += OnHailed; Trading.ContractNews += OnContract;
             for (int i = 0; i < artTags.Count && i < artSigns.Count; i++) { var g = new Good { Tag = artTags[i], Amount = 1, Temp = 300, Germ = artSigns[i] }; Buildings.Arts.Learn(g); Arts.Add(g); }
             clock = GameClock.Instance; clock.Subscribe((int)GameHashes.NewDay, OnNewDay); // o aviso de ciclo novo é do relógio, não do jogo
+            LifeStart();
             if (Mod.Room == null) return;
             Saves = new SavePoints(Mod.Room.Session, Points, Match.NewId, Handle);
             Saves.GaveUp += () => Notify("save", L.T("Esta colônia não conseguiu salvar com o grupo"), L.T("Confira o espaço em disco e salve de novo. As trocas continuam valendo."), NotificationType.Bad);
@@ -93,7 +100,7 @@ namespace Intercolonial.Buildings
         {
             if (instance == this) instance = null;
             if (clock != null) clock.Unsubscribe((int)GameHashes.NewDay, OnNewDay);
-            Unhook();
+            LifeEnd(); Unhook();
             base.OnCleanUp();
         }
 
@@ -110,12 +117,12 @@ namespace Intercolonial.Buildings
         {
             if (operational.IsActive != operational.IsOperational) operational.SetActive(operational.IsOperational);
             Listen(dt); bool reach = Online && Contacts > 0; ports?.SendSignal(ContactPort, reach ? 1 : 0); radio.Offer(reach);
-            SinceSave += dt;
+            SinceSave += dt; Life(dt);
             if (!LedgerBroken) Trading?.Travel(dt); // a carga já despachada chega mesmo com a central desligada
         }
 
         [System.Runtime.Serialization.OnSerializing]
-        void OnSerializing() { artTags = Arts.Select(g => g.Tag).ToList(); artSigns = Arts.Select(g => g.Germ).ToList(); if (Trading != null && !LedgerBroken) ledger = Trading.Save(); }
+        void OnSerializing() { folk = Folk.Save(); artTags = Arts.Select(g => g.Tag).ToList(); artSigns = Arts.Select(g => g.Germ).ToList(); if (Trading != null && !LedgerBroken) ledger = Trading.Save(); }
 
         /// <summary>O registro veio de outra versão do mod: fica guardado como está, e esta colônia não negocia.</summary>
         public bool LedgerBroken { get; private set; }
@@ -159,34 +166,18 @@ namespace Intercolonial.Buildings
                 return u == null ? 0 : Bad(nameof(BreathabilityDiagnostic)) ? 2 : Bad(nameof(FoodDiagnostic)) ? 1 : 0;
             }
         }
-        public static string Lacking(int need) => need == 2 ? L.T("oxigênio") : L.T("comida");
+        public static string Lacking(int need) => need == Trading.Dowry ? L.T("quase tudo") : need == 2 ? L.T("oxigênio") : L.T("comida");
 
         void OnCalled(Partner p)
         {
             if (p.Sos == null) { ClearNote("sos" + p.Player); return; }
             Heard(p.Player); Talk(); Sounds.Near(Sounds.Signal);
+            if (p.Sos.Need == Trading.Dowry)
+            {
+                string who = Mod.Room.Session.Players.Find(x => x.Id == p.Player)?.Colony; Report("again", who, "", "", p.Player);
+                Notify("sos" + p.Player, L.T("{0} começou do zero", Ui.Safe(who)), L.T("Chão novo, erros novos. Um dote dos amigos chega em instantes.\n\nClique para mandar."), NotificationType.Event); return;
+            }
             Notify("sos" + p.Player, L.T("SOCORRO de {0}: falta {1}", Ui.Safe(Mod.Room.Session.Players.Find(x => x.Id == p.Player)?.Colony), Lacking(p.Sos.Need)), L.T("A primeira ajuda chega em instantes.\n\nClique para mandar."), NotificationType.Bad);
-        }
-
-        // ---- papo no rádio ----
-
-        float hailed = -1000;
-        /// <summary>Um duplicante daqui acabou de conversar.</summary>
-        internal void Chatted(string name)
-        {
-            Trading.Hail();
-            var p = Mod.Room?.Session.Players.Where(x => x.Online && Found(x.Id)).OrderBy(x => UnityEngine.Random.value).FirstOrDefault();
-            if (p != null) Report("chat", p.Colony, STRINGS.UI.StripLinkFormatting(name), "", p.Id);
-        }
-
-        /// <summary>Alguém de lá conversou: um dos nossos que esteja acordado estava do outro lado do rádio.</summary>
-        void OnHailed(Partner p)
-        {
-            float now = GameClock.Instance.GetTime(); if (!Online || now - hailed < 100) return;
-            var m = Components.LiveMinionIdentities.Items.Where(x => x != null && !x.HasTag(GameTags.Asleep) && !x.HasTag(GameTags.Incapacitated) && !x.GetComponent<Klei.AI.Effects>().HasEffect(RadioChat.Tired)).OrderBy(x => UnityEngine.Random.value).FirstOrDefault();
-            if (m == null) return;
-            hailed = now; RadioChat.Give(m.gameObject); Talk();
-            PopFXManager.Instance.SpawnFX(Faces.Of(p.Player), L.T("Papo com {0}", Ui.Safe(Mod.Room.Session.NameOf(p.Player))), m.transform, Vector3.up * 1.5f, 4f);
         }
 
         // ---- jornal ----
@@ -204,8 +195,8 @@ namespace Intercolonial.Buildings
         {
             var all = news.Select(News.Load).Where(n => n != null).ToList(); if (all.Count < least) return;
             // Um quadrinho por assunto, do mais curioso ao mais comum.
-            var best = all.AsEnumerable().Reverse().GroupBy(n => n.Kind + n.Who).Select(g => g.First()).OrderByDescending(n => n.Weight).Take(4).ToList();
-            page = best.Select(n => n.Save()).ToList(); news.Clear(); Edition++;
+            var best = all.AsEnumerable().Reverse().GroupBy(n => n.Kind + n.Who + (n.Weight > 8 || n.Kind == "named" ? n.What : "")).Select(g => g.First()).OrderByDescending(n => n.Weight).Take(4).ToList();
+            page = best.Select(n => n.Save()).ToList(); news.Clear(); Edition++; Bind(page);
             if (notes.TryGetValue("news", out var old)) old.Clear();
             var note = new Notification(L.T("Saiu o Jornal Intercolonial"), NotificationType.Neutral, (l, d) => L.T("Edição {0}: {1}\n\nClique para ler.", Edition, best[0].Title), expires: true, custom_click_callback: __ => Newspaper.Open(), clear_on_click: true);
             notes["news"] = note; notifier.Add(note);
@@ -224,20 +215,23 @@ namespace Intercolonial.Buildings
         void OnTrade(TradeEvent e, Deal d)
         {
             Mod.Log("Troca #" + d.Id % 1000 + " " + e + ": envio " + DockStock.Show(d.Give) + ", recebo " + DockStock.Show(d.Get) + ".");
+            if (OnOutlaw(e, d) || OnWager(e, d) || OnMove(e, d)) return;
+            if (e == TradeEvent.Closed) Escape(d);
             string who = Ui.Safe(d.With), mine = DockStock.Show(d.Give), theirs = DockStock.Show(d.Get), key = "trade" + d.Id;
             if (e == TradeEvent.Closed && d.Mine && d.Request != 0 && d.Get.Count == 0) Report("help", d.With, mine, d.Give.First().Tag, Trading.PlayerOf(d.Colony));
             if (e == TradeEvent.Closed) Sounds.Ui(Sounds.Closed);
             else if (e == TradeEvent.Refused || e == TradeEvent.Failed) Sounds.Ui(Sounds.Undone);
             else if (e == TradeEvent.Arrived) { if (d.Proxy < 0) { Sounds.Ui(Sounds.Arrived); Notify(key, L.T("O procurador em {0} prestou contas", who), (d.Proxy == -1 ? L.T("Nenhuma remessa saiu enquanto você esteve fora.") : d.Proxy == -2 ? L.T("1 remessa feita enquanto você esteve fora.") : L.T("{0} remessas feitas enquanto você esteve fora.", -1 - d.Proxy)) + "\n\n" + L.T("A sua parte e o que sobrou: {0}", theirs), NotificationType.Good, false, DockStock.Where(d.Get)); }
-                if (d.Contract != 0) return; var first = d.Get.First(); Report(d.Fast ? "sos" : d.Surprise ? "surprise" : Buildings.Arts.Is(first.Tag) ? "art" : "trade", d.With, theirs, first.Tag, Trading.PlayerOf(d.Colony)); Sounds.Ui(Sounds.Arrived); Cheer(); } // a rotina de um contrato não interrompe ninguém
+                if (d.Contract != 0) return; var first = d.Get.First(); if (d.Bet == null && d.Pays == 0) Report(d.Fast ? d.Request == Trading.MySos?.Id ? "dowry" : "sos" : d.Surprise ? "surprise" : Buildings.Arts.Is(first.Tag) ? "art" : Trading.Deals.Count(x => x.Closed) == 1 ? "first" : "trade", d.With, theirs, first.Tag, Trading.PlayerOf(d.Colony)); Sounds.Ui(Sounds.Arrived); Cheer(); } // a rotina de um contrato não interrompe ninguém
             string words = d.Note == "" ? "" : "\n\n\"" + Ui.Safe(d.Note) + "\"";
             if (e == TradeEvent.Offered && d.Surprise) { Talk(); Notify(key, L.T("{0} mandou uma caixa-surpresa", who), L.T("Ninguém sabe o que tem dentro.") + words + "\n\n" + L.T("Clique para aceitar ou recusar."), NotificationType.Event); }
             else if (e == TradeEvent.Offered) { Talk(); Notify(key, L.T("Proposta de {0}", who), L.T("Recebemos: {0}\nEnviamos: {1}{2}\n\nClique para responder.", theirs, mine, (d.Repeat < 0 ? L.T("\n\nContrato: repete até um dos dois encerrar.") : d.Repeat > 1 ? L.T("\n\nContrato: repete {0} vezes.", d.Repeat) : "")), NotificationType.Event); }
-            else if (e == TradeEvent.Closed) Notify(key, d.Fast ? L.T("Socorro de {0} a caminho", who) : L.T("Troca fechada com {0}", who), d.Surprise && !d.Mine ? L.T("A caixa-surpresa está a caminho.") : (d.Get.Count > 0 ? L.T("A caminho: {0}", theirs) + "\n" : "") + L.T("Enviado: {0}", mine), NotificationType.Good, true);
+            else if (e == TradeEvent.Closed) Notify(key, d.Fast ? d.Request == Trading.MySos?.Id ? L.T("Dote de {0} a caminho", who) : L.T("Socorro de {0} a caminho", who) : L.T("Troca fechada com {0}", who), d.Surprise && !d.Mine ? L.T("A caixa-surpresa está a caminho.") : (d.Get.Count > 0 ? L.T("A caminho: {0}", theirs) + "\n" : "") + L.T("Enviado: {0}", mine), NotificationType.Good, true);
             else if (e == TradeEvent.Refused) Notify(key, L.T("{0} recusou a troca", who), L.T("A mercadoria continua na sua doca."), NotificationType.Neutral, true);
             else if (e == TradeEvent.Withdrawn) Notify(key, L.T("{0} retirou a proposta", who), d.Surprise ? L.T("O que havia na caixa vai continuar um mistério.") : L.T("Oferecia: {0}", theirs), NotificationType.Neutral, true);
             else if (e == TradeEvent.Failed) Notify(key, L.T("Troca com {0} desfeita", who), L.T("Faltou mercadoria numa das docas, ou a proposta não valia mais. Nada foi perdido."), NotificationType.BadMinor);
-            else if (e == TradeEvent.Arrived) Notify(key, L.T("Carga de {0} chegou", who), (d.Surprise ? L.T("Na caixa-surpresa havia: ") : "") + theirs + words + "\n\n" + (d.Rest != null ? L.T("Parte dela espera espaço na doca.") : d.Get.All(g => Buildings.Arts.Is(g.Tag)) ? L.T("Está guardada na Central. Selecione uma tela ou base vazia igual à dela para expor.") : d.Get.All(g => DockStock.Instance.Sort(g.Tag) != 0) ? L.T("Sai pelo cano de saída da doca.") : L.T("Está ao lado da doca.")), NotificationType.Good, false, DockStock.Where(d.Get));
+            else if (e == TradeEvent.Arrived) Notify(key, L.T("Carga de {0} chegou", who), (d.Surprise ? L.T("Na caixa-surpresa havia: ") : "") + theirs + words + Souvenir(d) + "\n\n" + (d.Rest != null ? L.T("Parte dela espera espaço na doca.") : d.Get.All(g => Buildings.Arts.Is(g.Tag)) ? L.T("Está guardada na Central. Selecione uma tela ou base vazia igual à dela para expor.") : d.Get.All(g => DockStock.Instance.Sort(g.Tag) != 0) ? L.T("Sai pelo cano de saída da doca.") : L.T("Está ao lado da doca.")), NotificationType.Good, false, DockStock.Where(d.Get));
+            if (e == TradeEvent.Arrived) Critter(d);
         }
 
         void Update()
@@ -280,6 +274,9 @@ namespace Intercolonial.Buildings
             }
             Look();
         }
+
+        /// <summary>Numa colônia recomeçada, a antena já sabe onde o grupo está.</summary>
+        internal void Tune() => searched = SearchTime;
 
         void Discover(Member p)
         {

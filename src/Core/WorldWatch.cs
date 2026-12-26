@@ -19,6 +19,9 @@ namespace Intercolonial.Core
         /// <summary>O anfitrião quer mapas irmãos: mesmo asteroide e mesmas regras, cada colônia com o próprio mapa.</summary>
         public static bool Siblings(string world) { var p = (world ?? "").Split('|'); return p.Length == 2 && p[1].Length > 2 && p[1][2] == '1'; }
 
+        /// <summary>Cada um escolhe o próprio asteroide.</summary>
+        public static bool Free(string world) { var p = (world ?? "").Split('|'); return p.Length == 2 && p[1].Length > 2 && p[1][2] == '2'; }
+
         /// <summary>A semente do mapa irmão: sempre a mesma para o mesmo jogador e a mesma tentativa, e nunca a do anfitrião.</summary>
         public static int Seed(int host, ulong player, int attempt)
         {
@@ -47,7 +50,7 @@ namespace Intercolonial.Core
             string my = Map(mine());
             if (my == "") return WorldNews.None;
             world = map;
-            return my == map || Siblings(s.World) && Kind(my) == Kind(map) ? WorldNews.None : WorldNews.Warn;
+            return Free(s.World) || my == map || Siblings(s.World) && Kind(my) == Kind(map) ? WorldNews.None : WorldNews.Warn;
         }
     }
 }

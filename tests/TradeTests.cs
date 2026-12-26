@@ -11,17 +11,18 @@ class Shop : IStock
     public double TravelTime { get; set; } = 600; public bool Whole;
     public float Count(string t) => Have.TryGetValue(t, out var v) ? v : 0;
     public List<Good> Shelf() => Have.Where(h => h.Value > 0).Select(h => new Good { Tag = h.Key, Amount = h.Value }).ToList();
-    public int Sort(string t) => t == "w" ? 1 : t == "g" ? 2 : t == "o" ? 3 : 0; public int Docks { get; set; } = 3; public float Room = float.MaxValue;
+    public int Sort(string t) => t == "w" ? 1 : t == "g" ? 2 : t == "o" ? 3 : People.Is(t) ? 4 : 0; public int Docks { get; set; } = 7; public float Room = float.MaxValue;
     /// <summary>O que chegou pelos canos e ainda não foi usado.</summary>
-    public Dictionary<string, float> Tank = new(); public float Used;
+    public Dictionary<string, float> Tank = new(); public float Used; public static int Twins;
     public void Drain(float n) { foreach (var k in Tank.Keys.ToList()) { float x = Math.Min(n, Tank[k]); Tank[k] -= x; Used += x; } }
-    public bool Tradable(string t) => t.Length == 1 || t == "Algae";
+    public bool Tradable(string t) => t.Length == 1 || t == "Algae" || People.Is(t);
+    public bool Recall(string t, ulong to) { if (Count(t) < 1) return false; Have.Remove(t); return true; }
     public List<Good> Take(List<Good> w)
     {
         if (w.Any(g => Count(g.Tag) < g.Amount)) return null; // como o jogo com itens que não se dividem
         if (Whole) { var all = w.Select(g => new Good { Tag = g.Tag, Amount = Count(g.Tag), Temp = 300 }).ToList(); foreach (var g in w) Have[g.Tag] = 0; return all; }
         foreach (var g in w) Have[g.Tag] -= g.Amount;
-        return w.Select(g => new Good { Tag = g.Tag, Amount = g.Amount, Temp = 300, Rot = 5, Germ = "x", Germs = 3 }).ToList();
+        return w.Select(g => new Good { Tag = g.Tag, Amount = g.Amount, Temp = 300, Rot = 5, Germ = "x", Germs = 3, Data = People.Is(g.Tag) ? new byte[] { 7 } : null }).ToList();
     }
     public List<Good> Return(List<Good> l)
     {
@@ -34,6 +35,7 @@ class Shop : IStock
         var rest = new List<Good>();
         foreach (var g in l)
         {
+            if (Sort(g.Tag) == 4) { if (Count(g.Tag) > 0) Twins++; Have[g.Tag] = 1; continue; }
             if (Sort(g.Tag) is 0 or 3) { Have[g.Tag] = Count(g.Tag) + g.Amount; continue; }
             float n = (Docks & Sort(g.Tag)) == 0 ? 0 : Math.Min(g.Amount, Room - Tank.Values.Sum()); if (n > 0) Tank[g.Tag] = Tank.GetValueOrDefault(g.Tag) + n;
             if (g.Amount - Math.Max(0, n) > 0.0005f) rest.Add(new Good { Tag = g.Tag, Amount = g.Amount - Math.Max(0, n), Temp = g.Temp });
@@ -48,7 +50,7 @@ class World
     public List<(ulong who, TradeEvent e)> Events = new();
     /// <summary>Centrais sem energia.</summary>
     public HashSet<ulong> Off = new();
-    ulong next = 100; readonly Random rnd = new(7);
+    public static ulong From = 100; ulong next = From; readonly Random rnd = new(7);
     // Save em grupo, com as mesmas regras do jogo: quem recebe o pedido segura as trocas novas até salvar.
     public Dictionary<ulong, SavePoints> SP = new();
     public class Snap { public List<ulong> Exact, Points; public byte[] T; public Dictionary<string, float> Have; }
@@ -169,7 +171,7 @@ static class TradeTests
         a.t.Load(null); { ulong nx = 900000; w.P[2] = a = (a.s, a.shop, new Trading(7777, a.shop, a.s.SendTrade, () => ++nx)); w.Listen(2); } w.Run(8);
         b.t.Abandon(w.Last(3)); Ok(w.Last(3).State == DealState.Ended && b.shop.Count("b") == 100, "com a colônia dele fora da sala, a carga volta para a doca");
 
-        Repeating(Ok); Radio(Ok); Pipes(Ok); Stories(Ok); Proxies(Ok);
+        Repeating(Ok); Radio(Ok); Social(Ok); Fixes(Ok); Travels(Ok); Chances(Ok); Pipes(Ok); Stories(Ok); Proxies(Ok); NeighborTests.Run(Ok);
         Many(Ok);
         Chaos(Ok);
 
@@ -248,6 +250,12 @@ static class TradeTests
 
         var v1 = new MemoryStream(); using (var o = new BinaryWriter(v1)) { o.Write((byte)1); o.Write(5UL); o.Write(1); o.Write(9UL); o.Write(6UL); o.Write("X"); o.Write(true); o.Write((byte)3); o.Write(0d); o.Write(600d); o.Write((byte)0); o.Write((byte)0); }
         a.t.Load(v1.ToArray()); Ok(a.t.Colony == 5 && a.t.Deals.Single().Repeat == 1 && a.t.Contracts.Count == 0, "o save da 0.5 abre");
+        // Gravados pela 0.9.0 de verdade, dos dois lados: contrato, procurador, caixa-surpresa a caminho e pedido no rádio.
+        {
+            var o = new World(3); var x = o.P[2]; var y = o.P[3]; x.t.Load(Convert.FromBase64String("AtAHAAAAAAAAAwAAAGUAAAAAAAAAuAsAAAAAAAADQmlhAQIAAAAAAMCCQAAAAAAAwIJAAQFhAABIQgAAlkMAAKBAAXgDAAAAAQFiAACgQQAAlkMAAKBAAXgDAAAABQAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAABmAAAAAAAAALgLAAAAAAAAA0JpYQEDAAAAAAAAAAAAAAAAAAAAAAEBYQAAyEIAAJZDAACgQAF4AwAAAAABAAAAZQAAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAgAAAGcAAAAAAAAAuAsAAAAAAAADQmlhAQMAAAAAAAAAAAAAAAAAAAAAAQFjAAAgQQAAlkMAAKBAAXgDAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwACb2kBAAAAAAABAAAAZQAAAAAAAAC4CwAAAAAAAANCaWEBBAAAAAAAAAAAwIJAAQFhAABIQgAAAAAAAIC/AAAAAAABAWIAAKBBAAAAAAAAgL8AAAAAAAFoAAAAAAAAAAEBZAAAoEAAAAAAAACAvwAAAAAAAQFhAADgQAAAAAAAAIC/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")); y.t.Load(Convert.FromBase64String("ArgLAAAAAAAAAwAAAGUAAAAAAAAA0AcAAAAAAAACSjIAAgAAAAAAwIJAAAAAAADAgkABAWIAAKBBAACWQwAAoEABeAMAAAABAWEAAEhCAACWQwAAoEABeAMAAAAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAGYAAAAAAAAA0AcAAAAAAAACSjIAAwAAAAAAAAAAAAAAAAAAAAAAAQFhAADIQgAAlkMAAKBAAXgDAAAAAQAAAGUAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAIAAABnAAAAAAAAANAHAAAAAAAAAkoyAAIAAAAAAMCCQAAAAAAAwIJAAAEBYwAAIEEAAJZDAACgQAF4AwAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwACb2kBAAAAAAABAAAAZQAAAAAAAADQBwAAAAAAAAJKMgAEAAAAAAAAAADAgkABAWIAAKBBAAAAAAAAgL8AAAAAAAEBYQAASEIAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAEAAABlAAAAAAAAANAHAAAAAAAAAkoyAgAAAAAAAAAAAAAAAMCCQAABAWIAAKBBAAAAAAAAgL8AAAAAAAEBYQAAyEIAAJZDAACgQAF4AwAAAAAAAAAAAAA="));
+            Ok(x.t.Deals.Count == 3 && x.t.Contracts.Single().Left == 4 && x.t.MyRequest != null && y.t.Proxies.Single().Trips == 2, "o save da 0.9 abre"); o.Run(8); o.Run(4, 700);
+            Ok(!x.t.With(3).Mismatch && !y.t.With(2).Mismatch && x.shop.Count("b") >= 20 && y.shop.Count("c") == 10, "e a partida segue de onde parou"); var again = x.t.Save(); x.t.Load(again); Ok(x.t.Save().SequenceEqual(again), "gravado de novo, no formato novo, sem mudar nada");
+        }
     }
 
     static void Proxies(Action<bool, string> Ok)
@@ -304,7 +312,7 @@ static class TradeTests
 
     static void Stories(Action<bool, string> Ok)
     {
-        var none = new List<Good>(); var G = World.G; var w = new World(4); var a = w.P[2]; var b = w.P[3]; var c = w.P[4]; int calls = 0, hails = 0; b.t.Called += p => { if (p.Sos != null) calls++; }; b.t.Hailed += _ => hails++;
+        var none = new List<Good>(); var G = World.G; var w = new World(4); var a = w.P[2]; var b = w.P[3]; var c = w.P[4]; int calls = 0, hails = 0; b.t.Called += p => { if (p.Sos != null) calls++; }; b.t.Hailed += (_, v) => { if (v.Uid == 7 && v.Name == "Meep") hails++; };
         b.shop.Have["a"] = 100; c.shop.Have["a"] = 100; a.shop.Have["b"] = 50; w.Run(4);
         Ok(b.t.Rescue(2, "", G("a", 10)) != null, "socorro só para quem pediu"); a.t.CallSos(1); w.Run(4); Ok(b.t.With(2).Sos.Need == 1 && calls == 1, "o pedido de socorro chega a todos");
         b.t.Rescue(2, "J2", G("a", 40)); c.t.Rescue(2, "J2", G("a", 40)); w.Run(1); w.Run(2, 10);
@@ -313,7 +321,7 @@ static class TradeTests
         Ok(b.t.Propose(2, "J2", G("a", 5), G("b", 1), 1, "", true) != null && b.t.Propose(2, "J2", G("w", 5), none, 1, "", true) != null && b.t.Propose(2, "J2", G("a", 5), none, 1, "para você " + new string('x', 200), true) == null, "caixa-surpresa é só presente"); w.Run(2);
         var d = w.Last(2); Ok(d.Surprise && d.Note.StartsWith("para você") && d.Note.Length <= Trading.MaxNote, "e leva um bilhete"); a.t.Refuse(d); w.Run(2); Ok(b.t.Deals.Last().State == DealState.Ended && b.shop.Count("a") + c.shop.Count("a") == 160, "pode ser recusada");
         b.shop.Have["o"] = 1; Ok(b.t.Propose(2, "J2", G("o", 1), none, 3) != null && b.t.Propose(2, "J2", G("o", 1), none) == null, "obra de arte não se repete"); w.Run(2); a.t.Accept(w.Last(2)); w.Run(7, 700); Ok(a.shop.Count("o") == 1 && b.shop.Count("o") == 0, "e muda de dono");
-        a.t.Hail(); w.Run(1); Ok(hails == 1, "o papo no rádio chega aos outros");
+        a.t.Hail(0, new Voice { Uid = 7, Name = "Meep" }); w.Run(1); Ok(hails == 1, "o papo no rádio chega aos outros");
     }
 
     static void Pipes(Action<bool, string> Ok)
@@ -372,6 +380,147 @@ static class TradeTests
     }
 
     /// <summary>Mil trocas entre quatro jogadores: muitas com um não podem estragar as que se tem com outro.</summary>
+    /// <summary>Fiado, aposta e cartas.</summary>
+    static void Social(Action<bool, string> Ok)
+    {
+        var none = new List<Good>(); var G = World.G;
+        {
+            var w = new World(3); var a = w.P[2]; var b = w.P[3]; var said = new List<(ulong, DebtEvent)>(); foreach (var id in w.P.Keys) { ulong me = id; w.P[id].t.DebtNews += (e, d) => said.Add((me, e)); }
+            a.shop.Have["a"] = 100; w.Run(4);
+            Ok(b.t.Credit(2, "J2", G("a", 60), G("b", 20), true, 2) == null, "dá para pedir fiado sem ter com que pagar agora"); w.Run(1);
+            Ok(w.Last(2).Promise?.Single().Amount == 20 && !w.Last(2).Owes && a.t.Accept(w.Last(2)) == null, "quem vende vê o que vai receber depois"); w.Run(1); w.Run(1, 700);
+            Ok(b.shop.Count("a") == 60 && b.t.Debts.Single().Mine && !a.t.Debts.Single().Mine, "a carga vem na hora e a dívida fica nos dois registros");
+            Ok(b.t.Pay(b.t.Debts[0]) != null, "sem mercadoria não dá para pagar"); w.Run(1, 600); w.Run(1, 100);
+            Ok(said.Contains((3, DebtEvent.Late)) && said.Contains((2, DebtEvent.Late)) && said.Count == 2, "passou do prazo: os dois ficam sabendo, uma vez");
+            b.t.Load(b.t.Save()); a.t.Load(a.t.Save()); w.Run(4); Ok(b.t.Debts.Single().Late && a.t.Debts.Single().Goods.Single().Amount == 20, "a dívida sobrevive ao save");
+            b.shop.Have["b"] = 50; Ok(b.t.Pay(b.t.Debts[0]) == null && b.t.Pay(b.t.Debts[0]) == null, "com mercadoria, paga"); w.Run(1); w.Run(1, 700);
+            Ok(a.shop.Count("b") == 20 && b.shop.Count("b") == 30 && a.t.Debts.Count == 0 && b.t.Debts.Count == 0 && said.Count == 4, "o pagamento entra sozinho, uma vez só, e zera a dívida");
+            Ok(a.t.Credit(3, "J3", G("a", 10), G("b", 5), false, 1) == null, "vender fiado"); w.Run(1); b.t.Accept(w.Last(3)); w.Run(1); a.t.Forgive(a.t.Debts[0]); w.Run(1);
+            Ok(a.t.Debts.Count + b.t.Debts.Count == 0 && said.Last() == (3, DebtEvent.Forgiven), "quem vendeu pode perdoar, e o outro fica sabendo");
+        }
+        {
+            var w = new World(3); var a = w.P[2]; var b = w.P[3]; a.shop.Have["a"] = 100; b.shop.Have["b"] = 100; b.t.Fair = q => q.Who != 9; w.Run(4);
+            var turner = new Bet { About = "dead", Who = 5, Name = "Turner", Yes = true, Cycles = 3 };
+            Ok(a.t.Wager(3, "J3", G("a", 40), none, turner) != null && a.t.Wager(3, "J3", G("a", 40), G("b", 30), turner) == null, "aposta exige os dois lados"); w.Run(1);
+            var d = w.Last(3); Ok(d.Bet.Here && !d.Bet.Yes && d.Bet.Name == "Turner", "o outro vê a aposta do ponto de vista dele"); b.t.Accept(d); w.Run(1, 700);
+            Ok(w.Last(2).Held && w.Last(3).Held && a.shop.Count("a") == 60 && b.shop.Count("b") == 70 && a.shop.Count("b") == 0, "a mercadoria dos dois fica guardada");
+            b.t.Witness("dead", 6); w.Run(1); Ok(w.Last(2).Held, "outra morte não conta"); a.t.Witness("dead", 5); w.Run(1); Ok(w.Last(2).Held, "só a colônia de que se fala confere");
+            b.t.Load(b.t.Save()); a.t.Load(a.t.Save()); w.Run(4); b.t.Witness("dead", 5); w.Run(2, 700); w.Run(1);
+            Ok(w.Last(2).Won && !w.Last(3).Won && a.shop.Count("a") == 100 && a.shop.Count("b") == 30 && b.shop.Count("b") == 70 && b.shop.Count("a") == 0, "quem acertou pega o seu de volta e leva o do outro");
+            a.t.Wager(3, "J3", G("a", 40), G("b", 30), new Bet { About = "wet", Yes = true, Cycles = 1 }); w.Run(1); b.t.Accept(w.Last(3)); w.Run(1); w.Run(1, 700); w.Run(1, 700); w.Run(1, 700);
+            Ok(b.shop.Count("a") == 40 && a.shop.Count("a") == 60 && b.shop.Count("b") == 70, "passou o prazo e não aconteceu: ganha quem disse que não");
+            a.t.Wager(3, "J3", G("a", 10), G("b", 10), new Bet { About = "dead", Who = 5, Yes = true, Cycles = 1 }); w.Run(1); b.t.Accept(w.Last(3)); w.Run(1); b.t.Void(5); w.Run(1);
+            Ok(a.shop.Count("a") == 60 && b.shop.Count("b") == 70 && !w.Last(2).Won && w.Last(2).State == DealState.Done, "o duplicante mudou: cada um pega o seu de volta");
+            a.t.Wager(3, "J3", G("a", 10), G("b", 10), new Bet { About = "dead", Who = 9, Yes = true, Cycles = 1 }); w.Run(1); Ok(w.Last(2).State == DealState.Ended, "aposta sobre quem não existe mais nem chega");
+        }
+        {
+            var w = new World(3); var a = w.P[2]; var b = w.P[3]; w.Run(4); var got = new List<string>(); b.t.Mailed += (p, l) => got.Add(l.Kind + l[0] + l[1] + l[5]);
+            w.Off.Add(3); a.t.Post(b.t.Colony, "rumor", "wet", "Meep"); w.Run(8); Ok(got.Count == 0 && a.t.Outbox.Count == 1, "com a central desligada a carta espera");
+            a.t.Load(a.t.Save()); w.Off.Remove(3); int n = 0; w.H.Drop = () => n++ % 2 == 0; w.Run(15); w.H.Drop = () => false; w.Run(8);
+            Ok(got.SequenceEqual(new[] { "rumorwetMeep" }) && a.t.Outbox.Count == 0, "ela chega uma vez só, mesmo com metade das mensagens perdidas");
+            for (int i = 0; i < 100; i++) a.t.Post(777, "x"); Ok(a.t.Outbox.Count == 60, "colônia que sumiu não enche o save");
+        }
+    }
+
+    /// <summary>O que a revisão da 0.10 achou.</summary>
+    static void Fixes(Action<bool, string> Ok)
+    {
+        foreach (bool happens in new[] { true, false })
+        {
+            var w = new World(2); var a = w.P[1]; var b = w.P[2]; a.shop.Have["a"] = b.shop.Have["b"] = 100; w.Run(4);
+            a.t.Wager(2, "", World.G("a", 10), World.G("b", 20), new Bet { About = "wet", Here = true, Yes = true, Cycles = 1 }); w.Run(1); b.t.Accept(w.Last(2)); w.Run(1);
+            w.P.Remove(2); w.H.S.Remove(2); a.s.PeerLeft(2); w.Run(1); if (happens) a.t.Witness("wet", 0); w.Run(2, 3000); a.t.Travel(1000);
+            for (int i = 0; i < 10; i++) { b.t.Pump(1e6 + i * 10, new ulong[0], true); b.t.Travel(1000); }
+            var d = b.t.Deals.Last(); Ok(b.t.Stranded(d), "quem confere sumiu"); b.t.Reclaim(d); Ok(b.shop.Count("b") == 100, "dá para pegar de volta");
+            w.P[2] = b; w.H.S[2] = b.s; b.s.Join(1); w.H.Run(4); b.s.SetLocal(Place.Colony, "C", false); b.s.SetLocal(Place.Colony, "C", true); typeof(Trading).GetField("nextSync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(b.t, 0.0); w.Run(6); w.Run(4, 1400);
+            Ok(w.Total("a") == 100 && w.Total("b") == 100 && (happens ? a.shop.Count("b") == 20 : b.shop.Count("a") == 10), "no reencontro vale o resultado de quem conferiu: " + (happens ? "aconteceu" : "não aconteceu"));
+        }
+        {
+            var w = new World(2); var a = w.P[1]; var b = w.P[2]; a.shop.Have["a"] = b.shop.Have["b"] = 100; w.Run(4); bool alive = true; a.t.Fair = _ => alive;
+            a.t.Wager(2, "", World.G("a", 10), World.G("b", 10), new Bet { About = "dead", Who = 5, Here = true, Yes = true }); w.Run(1); alive = false; a.t.Witness("dead", 5); w.Run(1); Ok(b.t.Accept(w.Last(2)) != null && a.t.Free("a") == 100, "morreu antes da resposta: a aposta sai da mesa");
+            a.t.Credit(2, "", World.G("a", 10), World.G("b", 5), false, 1); w.Run(1); b.t.Accept(w.Last(2)); w.Run(1); byte[] old = b.t.Save(); var have = new Dictionary<string, float>(b.shop.Have);
+            w.Off.Add(1); w.Run(5, 0); w.Run(1, 900); Ok(!b.t.Debts[0].Late, "sem a central do credor, o prazo espera"); w.Off.Clear(); w.Run(5);
+            a.t.Forgive(a.t.Debts[0]); w.Run(5); Ok(b.t.Debts.Count == 0, "perdoada"); b.t.Load(old); b.shop.Have = new(have); w.Run(5); b.t.Pay(b.t.Debts[0]); w.Run(6); Ok(b.t.Debts.Count == 0 && b.shop.Count("b") == 100, "o perdão chega de novo a quem voltou no tempo");
+        }
+    }
+
+    /// <summary>Quem foge, quem pede abrigo e quem recomeça do zero.</summary>
+    static void Chances(Action<bool, string> Ok)
+    {
+        var w = new World(3); var a = w.P[2]; var b = w.P[3]; var c = w.P[1]; string ana = People.Tag(0xA0B); a.shop.Have[ana] = 1; a.shop.Docks = b.shop.Docks = c.shop.Docks = 0; w.Run(4);
+        Good Who() => new Good { Tag = ana, Amount = 1, Temp = 300, Data = new byte[] { 7 } };
+        Ok(a.t.Move(3, "", Who()) != null && a.t.Move(3, "", Who(), "Aqui falta ar.", 2) == null, "abrigo não exige cabine"); w.Run(1);
+        Ok(w.Last(3).State == DealState.Open && w.Last(3).Way == 2 && w.Last(3).Note != "", "abrigo se pede, não se impõe"); b.t.Accept(w.Last(3)); w.Run(1); w.Run(2, 700); Ok(b.shop.Count(ana) == 1 && a.shop.Count(ana) == 0, "e quem foi aceito chega");
+        b.t.Move(2, "", Who(), "", 1); w.Run(2); w.Run(2, 700); Ok(a.shop.Count(ana) == 1 && b.shop.Count(ana) == 0, "quem foge numa carga chega sem ninguém aceitar");
+        a.t.Move(3, "", Who(), "", 3); w.Run(2); w.Run(2, 700); Ok(b.shop.Count(ana) == 1 && a.shop.Count(ana) == 0, "e quem é devolvido volta para casa do mesmo jeito");
+        b.t.Move(2, "", Who(), "", 9); w.Run(3, 700); Ok(b.shop.Count(ana) == 1, "um jeito de viajar que não existe é recusado");
+        b.shop.Have["d"] = c.shop.Have["d"] = 100; a.t.CallSos(Trading.Dowry); w.Run(4); Ok(b.t.With(2).Sos.Need == Trading.Dowry && c.t.With(2).Sos != null, "a colônia nova se apresenta a todos"); float had = a.shop.Count("d");
+        b.t.Rescue(2, "", World.G("d", 10)); w.Run(2, 10); c.t.Rescue(2, "", World.G("d", 20)); w.Run(2, 10); Ok(a.shop.Count("d") == had + 30, "cada amigo manda o seu dote");
+        b.t.Rescue(2, "", World.G("d", 10)); w.Run(2, 10); Ok(a.shop.Count("d") == had + 30 && b.shop.Count("d") == 90, "e só um cada um");
+        Ok(a.t.CallSos(1) == null && a.t.MySos.Need == 1 && a.t.SosWait == 0, "o dote não gasta o socorro de verdade");
+        w.Run(4); b.t.Rescue(2, "", World.G("d", 5)); w.Run(2, 10); Ok(a.t.MySos?.Need == Trading.Dowry && a.shop.Count("d") == had + 35, "e o dote volta ao ar quando o socorro chega"); a.t.StopSos(); Ok(a.t.MySos == null, "até ser dispensado");
+    }
+
+    /// <summary>Um duplicante muda de colônia: nunca some, nunca fica em dois lugares.</summary>
+    static void Travels(Action<bool, string> Ok)
+    {
+        var w = new World(3); var a = w.P[2]; var b = w.P[3]; var c = w.P[1]; string ana = People.Tag(0xA0A), bia = People.Tag(0xB1A); a.shop.Have[ana] = 1; a.shop.Have["a"] = 100; w.Run(4);
+        Good Who(string t) => new Good { Tag = t, Amount = 1, Temp = 300, Data = new byte[] { 7 } };
+        int At(string t) => w.P.Values.Sum(p => (int)p.shop.Count(t) + p.t.Deals.Count(d => d.State == DealState.Shipping && d.Get.Any(g => g.Tag == t)));
+        b.shop.Docks = 3; w.Run(4); Ok(a.t.Move(3, "J3", Who(ana)) != null, "sem cabine do outro lado, ninguém embarca"); b.shop.Docks = 7; w.Run(4);
+        Ok(a.t.Propose(3, "", World.G(ana, 1), World.G("b", 1)) != null && a.t.Seek(World.G(ana, 1), World.G("a", 1)) != null, "gente não é mercadoria: não se vende nem se encomenda");
+        Ok(a.t.Move(3, "J3", Who(ana)) == null, "propor a mudança funciona"); w.Run(1); Ok(w.Last(3).Get.Single().Data.Length == 1 && a.t.Move(1, "J1", Who(ana)) != null, "quem recebe sabe quem é, e a mesma pessoa não é prometida duas vezes");
+        b.t.Refuse(w.Last(3)); w.Run(1); Ok(w.Last(2).State == DealState.Ended && a.shop.Count(ana) == 1, "recusado, fica em casa");
+        byte[] before = a.t.Save(), there = b.t.Save(); var home = new Dictionary<string, float>(a.shop.Have); var was = new Dictionary<string, float>(b.shop.Have);
+        a.t.Move(3, "J3", Who(ana)); w.Run(1); b.t.Accept(w.Last(3)); w.Run(1); Ok(a.shop.Count(ana) == 0 && At(ana) == 1, "saiu de casa e está no caminho"); w.Run(1, 700); Ok(b.shop.Count(ana) == 1 && At(ana) == 1, "e chegou");
+        // Quem mandou volta no tempo: ela está de novo em casa, até acertar as contas.
+        a.t.Load(before); a.shop.Have = new(home); w.Run(7); Ok(a.t.With(3).CanSettle && a.t.Move(1, "J1", Who(ana)) != null, "com contas a acertar, ela não embarca para mais ninguém");
+        a.t.Settle(3); w.Run(7); Ok(At(ana) == 1 && b.shop.Count(ana) == 1 && !a.t.With(3).Mismatch, "acertadas as contas, só existe uma");
+        // Quem recebeu volta no tempo.
+        b.t.Load(there); b.shop.Have = new(was); w.Run(7); Ok(At(ana) == 0, "o save antigo de quem recebeu não a conhece"); b.t.Settle(2); w.Run(7, 700); Ok(b.shop.Count(ana) == 1 && At(ana) == 1, "e ela chega de novo");
+        // Já tinha seguido viagem: acertar em qualquer ordem dá na mesma.
+        foreach (bool swap in new[] { false, true })
+        {
+            b.shop.Have.Remove(ana); c.shop.Have.Remove(ana); a.shop.Have[ana] = 1; byte[] t0 = b.t.Save(); var h0 = new Dictionary<string, float>(b.shop.Have); w.Run(4);
+            a.t.Move(3, "", Who(ana)); w.Run(1); b.t.Accept(w.Last(3)); w.Run(1); w.Run(1, 700); b.t.Move(1, "", Who(ana)); w.Run(1); c.t.Accept(w.Last(1)); w.Run(1); w.Run(1, 700); Ok(c.shop.Count(ana) == 1 && At(ana) == 1, "duas mudanças seguidas");
+            b.t.Load(t0); b.shop.Have = new(h0); w.Run(7); b.t.Settle(swap ? 1UL : 2UL); w.Run(4); b.t.Settle(swap ? 2UL : 1UL); w.Run(7, 700); w.Run(4); Ok(c.shop.Count(ana) == 1 && At(ana) == 1 && !b.t.With(1).Mismatch && !b.t.With(2).Mismatch, "voltar para antes das duas e acertar " + (swap ? "fora de ordem" : "em ordem"));
+        }
+        b.shop.Have[bia] = 1; b.t.Move(2, "", Who(bia)); w.Run(1); w.H.Drop = () => true; a.t.Accept(w.Last(2)); w.Run(5); w.H.Drop = () => false; w.Run(5, 700); w.Run(3, 700); Ok(a.shop.Count(bia) == 1 && At(bia) == 1, "com mensagens perdidas no meio, chega uma vez só");
+        { var t = new Trading(5, new Shop(), (_, _) => { }, () => 1); t.Load(a.t.Save()); Ok(t.Deals.Any(d => d.Get.Any(g => g.Data != null)), "quem é a pessoa fica no save"); }
+        foreach (var bad in new[] { new Good { Tag = ana, Amount = 2, Temp = 300, Data = new byte[] { 7 } }, new Good { Tag = ana, Amount = 1, Temp = 300 }, new Good { Tag = "gente/zz", Amount = 1, Temp = 300, Data = new byte[] { 7 } } })
+        { b.shop.Have[bad.Tag] = 5; int n = a.t.Deals.Count; b.t.Move(2, "", bad); w.Run(2); Ok(a.t.Deals.Count == n, "proposta estranha é recusada sozinha"); b.shop.Have.Remove(bad.Tag); }
+
+        // Muitas viagens, com quedas e saves antigos no meio.
+        int trips = 0, falls = 0, wrong = 0, groups = 0;
+        System.Threading.Tasks.Parallel.For(0, 60, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 }, seed =>
+        {
+            var rnd = new Random(seed + 500); int count = 2 + seed % 3; var g = new World(count); var ids = g.P.Keys.ToList(); var all = Enumerable.Range(1, 6).Select(i => People.Tag((ulong)i)).ToList();
+            for (int i = 0; i < 6; i++) g.P[ids[i % count]].shop.Have[all[i]] = 1; g.Run(4); g.H.Drop = () => rnd.Next(100) < 15; bool alone = seed % 2 == 0;
+            void Even() { foreach (var p in g.P.Values) foreach (var i in ids) if (p.t.With(i)?.CanSettle == true) p.t.Settle(i); }
+            for (int step = 0; step < 200; step++)
+            {
+                ulong me = ids[rnd.Next(count)], to = ids[rnd.Next(count)]; var x = g.P[me];
+                switch (rnd.Next(8))
+                {
+                    case 0: case 1: case 2: { var who = x.shop.Have.Keys.Where(k => People.Is(k)).OrderBy(_ => rnd.Next()).FirstOrDefault(); if (who != null && me != to) x.t.Move(to, "", Who(who), "", rnd.Next(4)); break; }
+                    case 3: case 4: { var d = x.t.Deals.FirstOrDefault(q => !q.Mine && q.State == DealState.Open); if (d != null) x.t.Accept(d); break; }
+                    case 5: { var d = x.t.Deals.FirstOrDefault(q => q.State == DealState.Open); if (d != null && rnd.Next(2) == 0) x.t.Refuse(d); break; }
+                    case 6: g.Save(me); break;
+                    case 7 when rnd.Next(3) == 0:
+                        if (alone) { if (g.Files[me].Count > 0) { var f = g.Files[me][^rnd.Next(1, Math.Min(4, g.Files[me].Count + 1))]; x.t.Load(f.T); x.shop.Have = new(f.Have); falls++; } }
+                        else { var f = g.Files[1].Where(q => q.Exact.Count > 0).ToList(); if (f.Count > 0 && g.Restore(f[^1])) groups++; }
+                        break;
+                }
+                if (rnd.Next(3) == 0) Even();
+                g.Run(rnd.Next(1, 8) * 0.1, rnd.Next(300));
+            }
+            g.H.Drop = () => false; for (int i = 0; i < 6; i++) { g.Run(7); Even(); } g.Run(8); foreach (var p in g.P.Values) foreach (var d in p.t.Deals.Where(d => d.State == DealState.Open && d.Mine).ToList()) p.t.Refuse(d); g.Run(7, 1400); g.Run(4, 700);
+            trips += g.P.Values.Sum(p => p.t.Deals.Count(d => d.Mine && d.Closed));
+            foreach (var t in all) { float n = g.P.Values.Sum(p => p.shop.Count(t)); if (n != 1) { wrong++; Console.WriteLine($"  viagem {seed}: {t} existe {n} vezes"); } }
+        });
+        Ok(wrong == 0, $"{trips} viagens, {falls} saves antigos de um só e {groups} do grupo: ninguém sumiu nem dobrou ({wrong}; {Shop.Twins} encontros consigo mesmo)"); Ok(trips > 400 && falls > 100 && groups > 20, "e o ensaio passou por tudo isso");
+    }
+
     static void Many(Action<bool, string> Ok)
     {
         var w = new World(4); foreach (var p in w.P.Values) { p.shop.Have["a"] = p.shop.Have["b"] = 1e5f; p.shop.TravelTime = 1; }
@@ -387,7 +536,7 @@ static class TradeTests
     /// <summary>Trocas ao acaso com mensagens perdidas, quedas e saves carregados. No fim, nada pode ter sumido nem dobrado.</summary>
     public static void Chaos(Action<bool, string> Ok)
     {
-        int shorts = 0, left = 0, away = 0, trips = 0; int ended = 0, answered = 0, repeats = 0, uneven = 0; int crashes = 0, settled = 0; int bad = 0, stuck = 0, wrong = 0, closed = 0, loads = 0, older = 0, quits = 0;
+        int bets = 0, loans = 0, pays = 0, odd = 0, won = 0; int shorts = 0, left = 0, away = 0, trips = 0; int ended = 0, answered = 0, repeats = 0, uneven = 0; int crashes = 0, settled = 0; int bad = 0, stuck = 0, wrong = 0, closed = 0, loads = 0, older = 0, quits = 0;
         {
             var w = new World(2); var g = w.P[2]; w.P[1].shop.Have["a"] = g.shop.Have["b"] = 100; w.Run(4);
             w.Fail = () => true; w.Save(1); w.Run(1);
@@ -410,9 +559,11 @@ static class TradeTests
             Ok(w.P[1].s.State == SessionState.Off && said.Contains("Crie outra"), "anfitrião que cai da Steam fecha a sala com aviso");
             w.Run(8); Ok(w.P[2].s.HostQuiet > 6, "e o convidado percebe, para poder entrar de novo");
         }
-        int from = int.Parse(Environment.GetEnvironmentVariable("DE") ?? "0"); for (int seed = from; seed < from + int.Parse(Environment.GetEnvironmentVariable("QUANTAS") ?? "200"); seed++)
+        int from = int.Parse(Environment.GetEnvironmentVariable("DE") ?? "0"); int to = from + int.Parse(Environment.GetEnvironmentVariable("QUANTAS") ?? "200");
+        // Quatro ao mesmo tempo. Uma contagem pode perder um passo; um erro nunca volta a zero.
+        System.Threading.Tasks.Parallel.For(from, to, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 }, seed =>
         {
-            var rnd = new Random(seed); var w = new World(4); var ids = w.P.Keys.ToList(); var tags = new[] { "a", "b", "c", "d" };
+            var rnd = new Random(seed); var dice = new Random(seed + 9999); var w = new World(4); var ids = w.P.Keys.ToList(); var tags = new[] { "a", "b", "c", "d" };
             foreach (var p in w.P.Values) foreach (var t in tags) p.shop.Have[t] = 1000;
             var gift = new Dictionary<string, double>(); bool alone = seed % 2 == 1, agents = seed % 4 >= 2; // nas ímpares, jogos fecham sozinhos
             w.Run(4);
@@ -450,6 +601,14 @@ static class TradeTests
                         break;
                     case 7: { var f = w.Files[1].Where(x => x.Exact.Count > 0).ToList(); if (f.Count > 0 && rnd.Next(4) == 0) { if (w.Restore(f[^rnd.Next(1, Math.Min(4, f.Count + 1))])) loads++; else older++; } break; }
                 }
+                switch (dice.Next(9))
+                {
+                    case 0: if (me != other && x.t.Wager(other, "", World.G(tags[dice.Next(4)], dice.Next(1, 100)), World.G(tags[dice.Next(4)], dice.Next(1, 100)), new Bet { About = Bet.Kinds[dice.Next(4)], Here = dice.Next(2) == 0, Yes = dice.Next(2) == 0, Cycles = dice.Next(1, 3) }) == null) bets++; break;
+                    case 1: if (me != other && x.t.Credit(other, "", World.G(tags[dice.Next(4)], dice.Next(1, 100)), World.G(tags[dice.Next(4)], dice.Next(1, 100)), dice.Next(2) == 0, dice.Next(1, 3)) == null) loans++; break;
+                    case 2: { var d = x.t.Debts.FirstOrDefault(q => q.Mine); if (d != null && x.t.Pay(d) == null) pays++; break; }
+                    case 3: x.t.Witness(Bet.Kinds[dice.Next(4)], 0); break;
+                    case 4: x.t.PostAll("rumor", "x"); break;
+                }
                 if (alone && rnd.Next(3) == 0) Settle();
                 w.Run(rnd.Next(1, 8) * 0.1, rnd.Next(60));
             }
@@ -457,13 +616,15 @@ static class TradeTests
             foreach (var (x, i) in w.P.Values.SelectMany(p => ids.Select(i => (p, i)))) { var o = x.t.With(i); if (o != null && !x.t.Contracts.Where(q => q.Colony == o.Colony).Select(q => (q.Id, q.Left)).OrderBy(q => q).SequenceEqual(w.P[i].t.Contracts.Where(q => q.Colony == x.t.Colony).Select(q => (q.Id, q.Left)).OrderBy(q => q))) uneven++; }
             repeats += w.P.Values.Sum(p => p.t.Deals.Count(d => d.Mine && d.Closed && d.Contract != 0));
             foreach (var p in w.P.Values) { p.t.StopSeeking(); foreach (var q in p.t.Contracts.ToList()) p.t.EndContract(q); }
-            w.Run(8); quits += w.GaveUp; w.Run(2, 700); w.Run(8); if (agents) { w.Run(12, 90); w.Run(12, 90); }
+            w.Run(8); quits += w.GaveUp; w.Run(2, 700); w.Run(8); w.Run(4, 2400); w.Run(8); w.Run(2, 700); w.Run(6);
+            won += w.P.Values.Sum(p => p.t.Deals.Count(d => d.Won));
+            foreach (var (x, i) in w.P.Values.SelectMany(p => ids.Select(i => (p, i)))) { var o = x.t.With(i); if (o != null && !x.t.Debts.Where(q => q.Colony == o.Colony).Select(q => (q.Id, q.Mine)).OrderBy(q => q).SequenceEqual(w.P[i].t.Debts.Where(q => q.Colony == x.t.Colony).Select(q => (q.Id, !q.Mine)).OrderBy(q => q))) { odd++; Console.WriteLine("  dívida torta " + seed); } } if (agents) { w.Run(12, 90); w.Run(12, 90); }
             trips += w.P.Values.Sum(p => p.t.Deals.Where(d => d.Mine && d.Proxy < 0 && d.Closed).Sum(d => -1 - d.Proxy));
             // Com saves soltos, a conta é por colônia: cada quilo na doca tem de estar explicado pelo registro dela.
             if (alone)
                 foreach (var p in w.P.Values) foreach (var t in tags)
                 {
-                    double e = 1000 + p.t.Deals.Where(d => d.State == DealState.Done).SelectMany(d => d.Get).Where(g => g.Tag == t).Sum(g => (double)g.Amount) - p.t.Deals.Where(d => d.Closed).SelectMany(d => d.Give).Where(g => g.Tag == t).Sum(g => (double)g.Amount);
+                    double e = 1000 + p.t.Deals.Where(d => d.State == DealState.Done && (d.Bet == null || d.Won)).SelectMany(d => d.Get).Where(g => g.Tag == t).Sum(g => (double)g.Amount) - p.t.Deals.Where(d => d.Closed && (d.Bet == null || !d.Won && d.Result != 3)).SelectMany(d => d.Give).Where(g => g.Tag == t).Sum(g => (double)g.Amount);
                     double x = p.shop.Count(t) - e; bool owes = p.t.Deals.Any(d => d.Proxy < 0 && d.Mine && d.Paid < 1); if (owes) shorts++;
                     if (x < -0.5 || x > 0.5 && !owes) { bad++; Console.WriteLine($"  ruim {seed}: colônia com {t}{x:+0.#;-0.#}"); }
                 }
@@ -472,12 +633,13 @@ static class TradeTests
             if (w.P.Values.Any(p => p.t.Deals.Any(d => d.State == DealState.Accepted || d.State == DealState.Shipping))) stuck++;
             if (w.P.Values.Any(p => ids.Any(i => p.t.With(i)?.Mismatch == true))) wrong++;
             closed += w.P.Values.Sum(p => p.t.Deals.Count(d => d.Mine && d.Closed));
-        }
+        });
         Ok(bad == 0, $"200 partidas ao acaso ({closed} trocas, {loads} saves carregados): nada sumiu nem dobrou ({bad})");
         Ok(crashes > 200 && settled > 200, $"{crashes} jogos fecharam sozinhos e {settled} contas foram acertadas");
         Ok(loads > 100 && older > 10 && quits > 20, $"o ensaio passou por saves sem par ({older}) e por desistências ({quits})");
         Ok(repeats > 500 && ended > 100 && answered > 100, $"{repeats} remessas automáticas, {ended} contratos encerrados e {answered} pedidos respondidos");
         Ok(left > 100 && trips > 10, $"{left} contratos deixados com o procurador, {away} ausências, {trips} remessas feitas por ele, {shorts} sem ter com que pagar");
+        Ok(bets > 500 && loans > 300 && pays > 50 && won > 100, $"{bets} apostas ({won} ganhas), {loans} fiados e {pays} pagamentos"); Ok(odd == 0, $"os dois lados lembram das mesmas dívidas ({odd})");
         Ok(uneven == 0, $"os dois lados têm sempre os mesmos contratos ({uneven})");
         Ok(stuck == 0, $"nenhuma carga ficou presa ({stuck})"); Ok(wrong == 0, $"nenhum alarme falso de save diferente ({wrong})");
     }

@@ -11,7 +11,7 @@ namespace Intercolonial
     /// <summary>Linha "Intercolonial", no fim da árvore de pesquisa do jogo.</summary>
     static class TradeTech
     {
-        public const string Trade = "IntercolonialTrade", Freight = "IntercolonialFreight", Deals = "IntercolonialContracts", Pipes = "IntercolonialPipedTrade";
+        public const string Trade = "IntercolonialTrade", Freight = "IntercolonialFreight", Deals = "IntercolonialContracts", Pipes = "IntercolonialPipedTrade", Travel = "IntercolonialTravel";
         const string FreightItem = "IntercolonialFastFreight", DealsItem = "IntercolonialRepeat", Row = "_IntercolonialRow";
         static Vector2 origin, step, size, down;
 
@@ -60,6 +60,7 @@ namespace Intercolonial
                 Text(Pipes, L.T("Comércio Encanado"), L.T("Água de um lado, oxigênio do outro. A gravidade não opinou."));
                 Text(Freight, L.T("Frete Rápido"), L.T("Embalar melhor, despachar antes e receber na metade do tempo."));
                 Text(Deals, L.T("Contratos"), L.T("Combinar uma vez só e deixar a troca se repetir. Ninguém precisa ler as letras miúdas."));
+                Text(Travel, L.T("Viagens"), L.T("Dobrar um duplicante ao meio não funciona. Uma cabine funciona."));
                 var trade = Add(__instance, Trade, CargoDockConfig.ID, 0, new Dictionary<string, float> { { "basic", 20f } });
                 var freight = Add(__instance, Freight, FreightItem, 1, new Dictionary<string, float> { { "basic", 30f }, { "advanced", 20f } });
                 var pipes = Add(__instance, Pipes, LiquidDockConfig.ID, 1, new Dictionary<string, float> { { "basic", 40f }, { "advanced", 20f } }, 1);
@@ -69,6 +70,8 @@ namespace Intercolonial
                 freight.tier = 2;
                 var deals = Add(__instance, Deals, DealsItem, 2, new Dictionary<string, float> { { "basic", 40f }, { "advanced", 30f } });
                 deals.requiredTech.Add(freight); freight.unlockedTech.Add(deals); deals.tier = 3;
+                var travel = Add(__instance, Travel, CabinConfig.ID, 2, new Dictionary<string, float> { { "basic", 50f }, { "advanced", 50f } }, 1);
+                travel.requiredTech.Add(pipes); pipes.unlockedTech.Add(travel); travel.tier = 3;
             }
 
             static Tech Add(Techs all, string id, string item, int column, Dictionary<string, float> cost, int row = 0)

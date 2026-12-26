@@ -33,6 +33,16 @@ namespace Intercolonial.Dev
                     return o; }
                 case "hide-generators": foreach (var g in Object.FindObjectsOfType<DevGenerator>()) g.GetComponent<KBatchedAnimController>().Offset = new Vector3(0, 500, 0); return null;
                 case "preview": return Preview();
+                case "cabin-room": { if (Cabin.All.Count > 0) return "já tem"; // uma sala à direita da base com a cabine
+                    int from = CargoDock.All.Count > 0 ? Grid.OffsetCell(Grid.PosToCell(CargoDock.All[0]), 1, 0) : Grid.OffsetCell(Grid.PosToCell(IntercolonialHub.Instance), 7, 0);
+                    for (int x = 0; x < 8; x++) for (int y = -1; y < 5; y++)
+                    {
+                        int c = Grid.OffsetCell(from, x, y); for (int l = 0; l < (int)ObjectLayer.NumLayers; l++) { var o = Grid.Objects[c, l]; if (o != null && o.GetComponent<Building>() != null && o.GetComponent<DevGenerator>() == null) Util.KDestroyGameObject(o); }
+                        SimMessages.ReplaceElement(c, y < 0 ? SimHashes.SandStone : SimHashes.Oxygen, CellEventLogger.Instance.DebugTool, y < 0 ? 1000 : 1.6f, 295f); Grid.Visible[c] = 255;
+                    }
+                    for (int x = 0; x < 8; x++) Assets.GetBuildingDef("Tile").Build(Grid.OffsetCell(from, x, -1), Orientation.Neutral, null, new[] { SimHashes.SandStone.CreateTag() }, 293f, false);
+                    Assets.GetBuildingDef(CabinConfig.ID).Build(Grid.OffsetCell(from, 4, 0), Orientation.Neutral, null, new[] { SimHashes.Copper.CreateTag() }, 293f, false); return null; }
+                case "cabin-power": return Power(true, Cabin.All[0]);
                 case "contracts": return string.Join(" / ", IntercolonialHub.Instance.Trading.Contracts.Select(c => (c.Mine ? "meu " : "") + DockStock.Show(c.Give) + " por " + DockStock.Show(c.Get) + " faltam " + c.Left + (c.Lack ? " PARADO" : "") + " espera " + c.Wait.ToString("0"))) + " | bot " + string.Join("/", Bot.T.Contracts.Select(c => c.Left + (c.Lack ? " PARADO" : "")));
                 case "skip": foreach (var t in new[] { IntercolonialHub.Instance.Trading, Bot.T }) t.Travel(double.Parse(arg)); return null; // tempo de viagem, sem esperar
                 case "ledger": { var t = IntercolonialHub.Instance.Trading; if (arg == "keep") { kept = t.Save(); return null; } t.Load(kept); return null; } // como se só este jogo tivesse voltado um save
@@ -120,12 +130,58 @@ namespace Intercolonial.Dev
                 case "leisure": foreach (var s in ScheduleManager.Instance.GetSchedules()) for (int i = 0; i < 24; i++) s.SetBlockGroup(i, Db.Get().ScheduleGroups.Recreation); return null;
                 case "radio": { var r = IntercolonialHub.Instance.GetComponent<RadioChat>(); return "usando=" + (r.worker == null ? "-" : r.worker.GetProperName()) + " tarefa=" + (HarmonyLib.Traverse.Create(r).Field("chore").GetValue() != null) + " efeitos=" + string.Join(",", Components.LiveMinionIdentities.Items.Select(m => m.GetProperName() + ":" + m.GetComponent<Klei.AI.Effects>().HasEffect(RadioChat.Effect))); }
                 case "canvases": { // duas telas: uma pintada por alguém daqui, outra vazia
-                    int from = Grid.OffsetCell(Grid.PosToCell(CargoDock.All[0]), 1, 0); int n = 0;
+                    int from = CargoDock.All.Count > 0 ? Grid.OffsetCell(Grid.PosToCell(CargoDock.All[0]), 1, 0) : Grid.OffsetCell(Grid.PosToCell(IntercolonialHub.Instance), 7, 0); int n = 0;
                     foreach (int x in new[] { 0, 6 }) { var g = Assets.GetBuildingDef("Canvas").Build(Grid.OffsetCell(from, x, 3), Orientation.Neutral, null, new[] { SimHashes.IronOre.CreateTag(), new Tag("BasicFabric") }, 293f, false); if (n++ == 0) { g.GetComponent<Artable>().SetStage("Canvas_Good", true); g.GetComponent<ArtSignature>().Set("Meep|Meteoro Irônico", false); } }
                     return null; }
                 case "select-canvas": SelectTool.Instance.Select(Object.FindObjectsOfType<ArtSignature>().OrderBy(x => x.transform.position.x).ElementAt(int.Parse(arg)).GetComponent<KSelectable>()); return null;
                 case "arts": return string.Join(" | ", IntercolonialHub.Instance.Arts.Select(g => g.Tag + " " + g.Germ));
                 case "bot": return BotCmd(arg);
+                case "cabin": { var c = Cabin.All[0]; if (arg == "") { SelectTool.Instance.Select(c.GetComponent<KSelectable>()); return null; } if (arg == "cancel") { c.Cancel(); return null; } if (arg == "?") return "a bordo=" + c.Aboard + " chamado=" + c.Called + " pediu=" + c.Asked + " quem=" + c.Who; var m = Folk.Live.First(x => Folk.Name(x) == arg); c.Call(m, IntercolonialHub.Instance.Trading.With(Bot.Id).Colony, "Toca do Norte"); return null; }
+                case "folk": return string.Join(" | ", Folk.Live.Select(m => { var p = Person.Of(m); return p.Name + "(" + p.Face + ") " + string.Join(",", p.Traits) + " hab " + string.Join(",", p.Skills) + "/" + string.Join(",", p.Granted) + " chapéu " + p.Hat + " exp " + p.Experience.ToString("0") + " nív " + string.Join(",", p.Levels.Where(l => l.level > 0).Select(l => l.attributeId + l.level)) + " corpo " + string.Join(",", p.Body.Select(b => b.Key + b.Value.ToString("0"))) + " efeitos " + string.Join(",", p.Feels.Keys) + " germes " + p.Germ + p.Germs + " doente " + string.Join(",", p.Sick) + " casa " + p.Home + " bytes " + p.Pack().Length; }));
+                case "who": return string.Join(", ", Folk.Live.Select(m => { var p = Person.Of(m); return p.Name + " " + p.Skills.Count + "h " + (p.Body["Calories"] / 1e6).ToString("0.0") + "Mcal " + p.Body["HitPoints"] + "hp nív" + p.Levels.Sum(l => l.level) + " tr" + p.Traits.Count + " amigos" + p.Friends.Count; })) + " | cabine: " + string.Join(",", Cabin.All.Select(c => c.Aboard ? c.Who : "-")) + " | lá: " + string.Join(",", Bot.Goods.Have.Keys.Where(Core.People.Is).Select(k => Person.Read(Bot.Goods.Lives[k]).Name)) + " | proxies " + Components.MinionAssignablesProxy.Count + " | conta errada=" + IntercolonialHub.Instance.Trading.With(Bot.Id)?.Mismatch;
+                case "spawn": for (int i = int.Parse(arg); i > 0; i--) { var go = Util.KInstantiate(Assets.GetPrefab(BaseMinionConfig.GetMinionIDForModel(GameTags.Minions.Models.Standard))); go.transform.SetPosition(GameUtil.GetActiveTelepad().transform.position); go.SetActive(true); new MinionStartingStats(GameTags.Minions.Models.Standard, false).Apply(go); } return string.Join(",", Folk.Live.Select(Folk.Name));
+                case "again": SecondChance.Go(); return null;
+                case "gameover": GameScreenManager.Instance.StartScreen(ScreenPrefabs.Instance.GameOverScreen).GetComponent<KScreen>().Show(); return null;
+                case "hubs": return IntercolonialHub.Instance == null ? "sem central" : "aqui=" + SecondChance.Here + " online=" + IntercolonialHub.Instance.Online + " sos=" + IntercolonialHub.Instance.Trading.MySos?.Need;
+                case "stress": { var a = arg.Split(' '); var m = Folk.Live.First(x => Folk.Name(x) == a[0]); Db.Get().Amounts.Stress.Lookup(m.gameObject).SetValue(float.Parse(a[1])); return null; }
+                case "runner": { var h = HarmonyLib.Traverse.Create(IntercolonialHub.Instance); h.Method("Restless").GetValue(); h.Field("packing").SetValue(GameClock.Instance.GetTime() - 400); return "quem=" + h.Field("runner").GetValue(); }
+                case "chatted": IntercolonialHub.Instance.Chatted(Folk.Live.First(x => Folk.Name(x) == arg)); return null;
+                case "bonds": return string.Join(" | ", Folk.All.Select(p => p.Name + " " + p.Uid.ToString("x") + " casa=" + p.Home + " prato=" + p.Food + " veio=" + p.Came + " foi=" + p.Away + " " + string.Join(",", p.Friends.Select(f => f.Name + f.Talks + (f.Dead ? "+" : "")))));
+                case "effects": return string.Join(" | ", Folk.Live.Select(m => Folk.Name(m) + ": " + string.Join(",", Person.Of(m).Feels.Keys) + " cav=" + m.GetComponent<Klei.AI.AttributeLevels>().GetAttributeLevel("Digging").experience));
+                case "eat": { var a = arg.Split(' '); Folk.Of(Folk.Live.First(x => Folk.Name(x) == a[0])).Food = a[1]; return null; }
+                case "luck": IntercolonialHub.Luck = arg == "off" ? 0 : 100; Bonds.Odds = arg == "off" ? 0.06f : 1; return null;
+                case "portal": ImmigrantScreen.InitializeImmigrantScreen(GameUtil.GetActiveTelepad().GetComponent<Telepad>()); return null;
+                case "cabin-destroy": Cabin.All[0].GetComponent<Deconstructable>().ForceDestroyAndGetMaterials(); return null;
+                case "skill": { var m = Folk.Live.First(); var r = m.GetComponent<MinionResume>(); r.ForceSetSkillPoints(5); foreach (var k in arg.Split(' ')) r.MasterSkill(k); m.GetComponent<PrimaryElement>().AddDisease(Db.Get().Diseases.GetIndex(new HashedString("SlimeLung")), 5000, "teste"); return Folk.Name(m); }
+                case "to": { var m = Folk.Live.First(x => Folk.Name(x) == arg); m.transform.SetPosition(Cabin.All[0].transform.GetPosition()); return null; }
+                case "life": { var t = IntercolonialHub.Instance.Trading; return "dívidas " + string.Join(", ", t.Debts.Select(d => (d.Mine ? "devo " : "me devem ") + DockStock.Show(d.Goods) + " " + d.Left.ToString("0") + (d.Late ? " VENCIDA" : ""))) + " | apostas " + string.Join(", ", t.Deals.Where(d => d.Bet != null).Select(d => IntercolonialHub.BetText(d) + " res=" + d.Result + " " + d.State)) + " | cartas saindo " + string.Join(",", t.Outbox.Select(l => l.Kind)) + " | esperando " + string.Join(",", t.Inbox.Select(l => l.Kind + ":" + l[1])) + " | gancho " + IntercolonialHub.Instance.Hook() + " | livro " + IntercolonialHub.Instance.Book.Count; }
+                case "baptize": { var h = IntercolonialHub.Instance; var l = h.Trading.Inbox.First(x => x.Kind == "name"); var w = IntercolonialHub.Nameable(l[0]); h.Baptize(l, w[0]); return w[0].GetName(); }
+                case "tale": { var a = arg.Split('|'); Gossip.Notice(a[0], a.Length > 1 ? a[1] : "", a.Length > 2 ? a[2] : ""); return null; }
+                case "happen": { var m = Folk.Live.First(); if (arg == "wet") new PeeChore(m); else if (arg == "sick") new VomitChore(Db.Get().ChoreTypes.Vomit, m, Db.Get().DuplicantStatusItems.Vomiting, new Notification("x", NotificationType.Bad)); else if (arg == "dead") m.GetSMI<DeathMonitor.Instance>().Kill(Db.Get().Deaths.Generic); return m.GetProperName(); }
+                case "tie": { var t = IntercolonialHub.Instance.Trading; var p = t.With(Bot.Id); if (arg == "") { var x = t.TieWith(p.Colony); return "agora " + x.Now + " meu " + x.Mine + ">" + x.Next + " deles " + x.Theirs + ">" + x.TheirNext + " falta " + x.Left.ToString("0") + " fechado " + x.Closed; } return t.Choose(p.Colony, (Core.Stance)int.Parse(arg)); }
+                case "tie-screen": UI.TieScreen.Open(Bot.Id); return null;
+                case "lot": { var t = IntercolonialHub.Instance.Trading; HarmonyLib.Traverse.Create(t).Field("nextLot").SetValue(arg == "" ? HarmonyLib.Traverse.Create(t).Field("nextLot").GetValue<double>() : double.Parse(arg)); Bot.T.Judge = Mod.Room.Session.HostId; return "juiz=" + t.Judging + " lote=" + (t.Lot == null ? "-" : DockStock.Show(t.Lot.Lot) + " por " + t.Lot.Ask + " resta " + t.Lot.Left.ToString("0")); }
+                case "lot-end": { var t = IntercolonialHub.Instance.Trading; if (t.Lot != null) t.Lot.Left = double.Parse(arg); return null; }
+                case "starmap": { var on = StarmapScreen.Instance != null && StarmapScreen.Instance.gameObject.activeInHierarchy; DebugHandler.InstantBuildMode = true; ManagementMenu.Instance.CheckStarmap(); ManagementMenu.Instance.ToggleStarmap(); DebugHandler.InstantBuildMode = false; return "estava " + on; }
+                case "starmap-open": StarmapScreen.Instance.Show(true); StarmapScreen.Instance.transform.parent.gameObject.SetActive(true); return null;
+                case "sky": return string.Join(" ", SpacecraftManager.instance.destinations.Select(d => d.id + ":" + d.type + "@" + d.distance)) + " | semente " + SaveLoader.Instance.clusterDetailSave.globalWorldSeed;
+                case "flags": return string.Join(" / ", IntercolonialHub.Instance.Trading.Flags.Select(f => f.Dest + " " + f.Name + " " + (f.Toll == null ? "livre" : DockStock.Show(f.Toll)))) + " | bot " + string.Join(" / ", Bot.T.Flags.Select(f => f.Dest + " " + f.Name));
+                case "returned": IntercolonialHub.Instance.Returned(SpacecraftManager.instance.destinations.Find(d => d.id == int.Parse(arg))); return null;
+                case "planet": { var d = SpacecraftManager.instance.destinations.Find(x => x.id == int.Parse(arg)); HarmonyLib.AccessTools.Method(typeof(StarmapScreen), "SelectDestination").Invoke(StarmapScreen.Instance, new object[] { d }); return SpaceMap.NameOf(d.id); }
+                case "layers": { var t = StarmapScreen.Instance.transform; if (arg == "c") return string.Join(" | ", Object.FindObjectsOfType<Canvas>().Where(c => c.isRootCanvas).Select(c => c.name + " " + c.renderMode + " ordem " + c.sortingOrder + "/" + c.renderOrder + " camada " + c.sortingLayerName + " cam " + (c.worldCamera == null ? "-" : c.worldCamera.name) + " " + string.Join("+", c.GetComponents<Component>().Select(k => k.GetType().Name)))) + " || " + string.Join(", ", t.parent.Cast<Transform>().Select(c => c.name + " " + c.localScale + " " + c.localPosition + " " + c.gameObject.activeSelf)); string path = ""; for (var x = t; x != null; x = x.parent) path += x.name + "[" + x.GetSiblingIndex() + "] < "; var root = GameScreenManager.Instance.ssOverlayCanvas.transform; return path + " | " + string.Join(", ", root.Cast<Transform>().Select(c => c.name + (c.gameObject.activeSelf ? "" : " off") + " " + string.Join("+", c.GetComponents<Component>().Select(k => k is Canvas v ? "Canvas " + v.enabled + " " + v.overrideSorting + " " + v.sortingOrder : k is CanvasGroup g ? "Grupo " + g.alpha : k.GetType().Name)))) + " || " + string.Join(", ", t.parent.Cast<Transform>().Select(c => c.name)); }
+                case "rocket": { // um foguete de verdade: motor, porão e comando, no alto do mapa
+                    int c = Grid.OffsetCell(Grid.PosToCell(IntercolonialHub.Instance), 0, 60); for (int x = -4; x <= 4; x++) for (int y = -1; y < 17; y++) { int k = Grid.OffsetCell(c, x, y); if (Grid.IsValidCell(k)) SimMessages.ReplaceElement(k, y < 0 ? SimHashes.Unobtanium : SimHashes.Vacuum, CellEventLogger.Instance.DebugTool, y < 0 ? 1000 : 0, 290); }
+                    var steel = new Tag[] { SimHashes.Steel.CreateTag(), SimHashes.Steel.CreateTag() }; int up = 0; foreach (var id in new[] { "SteamEngine", "CargoBay", "CommandModule" }) { var def = Assets.GetBuildingDef(id); def.Build(Grid.OffsetCell(c, 0, up), Orientation.Neutral, null, steel, 293f, false); up += def.HeightInCells; } return "altura " + up; }
+                case "ship": { var m = SpacecraftManager.instance; return string.Join(" | ", m.GetSpacecraft().Select(k => k.id + " " + k.state + " modulos " + k.launchConditions.rocketModules.Count + " dura " + k.GetDuration() + " falta " + k.GetTimeLeft() + " porao " + string.Join(",", k.launchConditions.rocketModules.Select(r => r.GetComponent<CargoBay>()).Where(b => b != null).SelectMany(b => b.storage.items).Select(i => i.PrefabID() + " " + i.GetComponent<PrimaryElement>().Mass.ToString("0"))))); }
+                case "launch": { var m = SpacecraftManager.instance; var k = m.GetSpacecraft()[0]; var d = m.destinations.Find(x => x.id == int.Parse(arg)); m.SetSpacecraftDestination(k.launchConditions, d); k.BeginMission(d); k.SetState(Spacecraft.MissionState.Underway); foreach (var b in k.launchConditions.rocketModules.Select(r => r.GetComponent<CargoBay>()).Where(b => b != null)) b.OnLaunch(null); return "dura " + k.GetDuration(); }
+                case "fly": { var k = SpacecraftManager.instance.GetSpacecraft()[0]; k.ProgressMission(k.GetDuration() * float.Parse(arg)); return "falta " + k.GetTimeLeft(); }
+                case "land": { var k = SpacecraftManager.instance.GetSpacecraft()[0]; k.CompleteMission(); foreach (var b in k.launchConditions.rocketModules.Select(r => r.GetComponent<CargoBay>()).Where(b => b != null)) b.OnLand(null); k.SetState(Spacecraft.MissionState.Grounded); return null; }
+                case "neighbor": SpaceMap.DevPick(Bot.Id); return null;
+                case "analyze": foreach (var d in SpacecraftManager.instance.destinations) SpacecraftManager.instance.EarnDestinationAnalysisPoints(d.id, 100000); return null;
+                case "routes": { var t = IntercolonialHub.Instance.Trading; return "daqui para o bot: " + string.Join(",", Bot.T.With(Mod.Room.LocalId).Routes.Select(r => r.Id % 1000 + " " + r.Tag + " " + r.From)) + " | do bot: " + string.Join(",", t.With(Bot.Id).Routes.Select(r => r.Id % 1000 + " " + r.Tag)); }
+                case "wager-screen": UI.TradeScreen.Wager(Bot.Id); return null;
+                case "trade-screen": UI.TradeScreen.Open(Bot.Id); return null;
+                case "name-screen": UI.NameScreen.Open(Bot.Id); return null;
                 default: return "comando desconhecido";
             }
         }
@@ -133,7 +189,7 @@ namespace Intercolonial.Dev
         /// <summary>Abre uma sala à direita da base com as docas de líquidos e gases, um ralo na saída e uma estação de pesquisa.</summary>
         static string Preview()
         {
-            int from = Grid.OffsetCell(Grid.PosToCell(CargoDock.All[0]), 1, 0); string said = "";
+            int from = CargoDock.All.Count > 0 ? Grid.OffsetCell(Grid.PosToCell(CargoDock.All[0]), 1, 0) : Grid.OffsetCell(Grid.PosToCell(IntercolonialHub.Instance), 7, 0); string said = "";
             for (int x = 0; x < 15; x++)
                 for (int y = -1; y < 5; y++)
                 {
@@ -191,10 +247,21 @@ namespace Intercolonial.Dev
             switch (sp < 0 ? arg : arg.Substring(0, sp))
             {
                 case "join": Bot.Start(false); return null;
+                case "tie": { var c = IntercolonialHub.Instance.Trading.Colony; return Bot.T.Choose(c, (Core.Stance)int.Parse(a)); }
+                case "raid": { var q = Bot.T.With(Mod.Room.LocalId); return q.Routes.Count == 0 ? "sem rota" : Bot.T.Raid(Mod.Room.LocalId, q.Routes[0]); }
+                case "cooldown": HarmonyLib.Traverse.Create(Bot.T).Property("RaidWait").SetValue(0d); return null;
+                case "foe": { var t = Bot.T.TieWith(77); t.With = "Colônia do Sul"; t.Mine = t.Next = Core.Stance.Rival; return null; }
+                case "bid": return Bot.T.Offer(float.Parse(a));
+                case "flag": { var p = a.Split(' '); Bot.T.Planet = SpaceMap.Mark; var f = Bot.T.Land(int.Parse(p[0]), "Toca do Norte", p.Length > 1 ? double.Parse(p[1]) : 100000); return f == null ? "fincada" : "de " + f.Name; }
+                case "toll": { var p = a.Split(' '); Bot.T.SetToll(int.Parse(p[0]), new Core.Good { Tag = p[1], Amount = float.Parse(p[2]) }); return null; }
+                case "third": { // uma carga de uma terceira colônia a caminho do bot, ou daqui
+                    var p = a.Split(' '); var t = p[0] == "me" ? IntercolonialHub.Instance.Trading : Bot.T; t.Deals.Add(new Core.Deal { Id = Match.NewId(), Colony = 999, With = "Colônia do Sul", State = Core.DealState.Shipping, Get = new System.Collections.Generic.List<Core.Good> { new Core.Good { Tag = p[1], Amount = float.Parse(p[2]), Temp = 300 } }, Left = 3000, Total = 3000 }); return null; }
                 case "host": Bot.Start(true); return null;
                 case "leave": Bot.Stop(); return null;
                 case "back": Bot.Back(); return null;
                 case "entrust": { var c = Bot.T.Contracts[0]; return Bot.T.Entrust(c, int.Parse(a)); }
+                case "folk": return string.Join(", ", Bot.Goods.Have.Keys.Where(Core.People.Is).Select(k => Person.Read(Bot.Goods.Lives[k])?.Name + " " + k));
+                case "move": { var k = Bot.Goods.Have.Keys.First(Core.People.Is); return Bot.T.Move(Mod.Room.LocalId, "Cemitério", new Core.Good { Tag = k, Amount = 1, Temp = 300, Data = Bot.Goods.Lives[k] }, "", a == "" ? 0 : int.Parse(a)); }
                 case "say": return Bot.S.Say(a) ? null : "ninguém ouviu";
                 case "start": Bot.S.StartMatch(Match.NewId(), true, a); return null;
                 case "ongoing": Bot.S.StartMatch(Match.NewId(), false); return null;
@@ -213,7 +280,14 @@ namespace Intercolonial.Dev
                 case "rescue": { var p = a.Split(' '); return Bot.T.Rescue(Mod.Room.LocalId, "Cemitério", new System.Collections.Generic.List<Core.Good> { new Core.Good { Tag = p[0], Amount = float.Parse(p[1]) } }); }
                 case "gift": { var p = a.Split(new[] { ' ' }, 3); return Bot.T.Propose(Mod.Room.LocalId, "Cemitério", new System.Collections.Generic.List<Core.Good> { new Core.Good { Tag = p[0], Amount = float.Parse(p[1]) } }, new System.Collections.Generic.List<Core.Good>(), 1, p[2], true); }
                 case "art": Bot.Shop.Sign = "Marie|Toca do Norte"; Bot.Goods.Have["arte/Canvas/" + a + "/77"] = 1; return null;
-                case "hail": Bot.T.Hail(); return null;
+                case "hail": Bot.T.Hail(0, new Core.Voice { Uid = 77, Name = a == "" || a == "sim" ? "Turner" : a, Reply = a == "sim", Skill = "Digging", Level = 12, Face = "TURNER" }); return null;
+                case "mail": return string.Join(" / ", Bot.Mail);
+                case "post": { var p = a.Split('|'); foreach (ulong c in Bot.T.Heard) Bot.T.Post(c, p[0], p.Skip(1).ToArray()); return null; }
+                case "witness": { var p = a.Split(' '); Bot.T.Witness(p[0], p.Length > 1 ? ulong.Parse(p[1]) : 0); return null; }
+                case "credit": { var p = a.Split(' '); System.Collections.Generic.List<Core.Good> G(int i) => new System.Collections.Generic.List<Core.Good> { new Core.Good { Tag = p[i], Amount = float.Parse(p[i + 1]) } }; return Bot.T.Credit(Mod.Room.LocalId, "Cemitério", G(0), G(2), p[4] == "later", int.Parse(p[5])); }
+                case "wager": { var p = a.Split(' '); System.Collections.Generic.List<Core.Good> G(int i) => new System.Collections.Generic.List<Core.Good> { new Core.Good { Tag = p[i], Amount = float.Parse(p[i + 1]) } }; return Bot.T.Wager(Mod.Room.LocalId, "Cemitério", G(0), G(2), new Core.Bet { About = p[4], Here = p[5] == "here", Yes = p[6] == "yes", Cycles = int.Parse(p[7]) }); }
+                case "pay": return Bot.T.Debts.Where(d => d.Mine).Select(d => Bot.T.Pay(d) ?? "pagou").FirstOrDefault() ?? "sem dívida";
+                case "debts": return string.Join(", ", Bot.T.Debts.Select(d => (d.Mine ? "devo " : "me devem ") + DockStock.Show(d.Goods) + (d.Late ? " VENCIDA" : "")));
                 case "answer": return Bot.T.Answer(Mod.Room.LocalId, "");
                 case "settle": return Bot.T.Settle(Mod.Room.LocalId);
                 case "goods": return string.Join(", ", Bot.Goods.Have.Select(h => h.Key + " " + h.Value.ToString("0.##"))) + " | " + string.Join(", ", Bot.T.Deals.Select(d => d.State + (d.Mine ? "(minha)" : "")));
@@ -231,9 +305,9 @@ namespace Intercolonial.Dev
 
         // Gerador de desenvolvimento do próprio jogo, encostado na central.
         static FMOD.Studio.EventInstance heard; static byte[] kept;
-        static string Power(bool on)
+        static string Power(bool on, Component hub = null)
         {
-            var hub = IntercolonialHub.Instance;
+            hub = hub ?? IntercolonialHub.Instance;
             int cell = hub.GetComponent<Building>().GetPowerInputCell();
             if (!on) { foreach (var g in Object.FindObjectsOfType<DevGenerator>()) g.gameObject.DeleteObject(); return null; }
             // Procura um lugar livre em volta e leva o fio até lá em L.

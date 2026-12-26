@@ -67,6 +67,8 @@ namespace Intercolonial.Buildings
             static void Postfix(Artable __instance, WorkerBase worker)
             {
                 var a = __instance.GetComponent<ArtSignature>();
+                var made = Db.GetArtableStages().TryGet(__instance.CurrentStage);
+                if (worker != null && made != null && made.statusItem.StatusType == ArtableStatuses.ArtableStatusType.LookingGreat) Gossip.Made(STRINGS.UI.StripLinkFormatting(worker.GetProperName()), STRINGS.UI.StripLinkFormatting(made.Name));
                 if (a != null && worker != null) a.Set(STRINGS.UI.StripLinkFormatting(worker.GetProperName()).Replace('|', ' ') + "|" + (SaveGame.Instance == null ? "" : SaveGame.Instance.BaseName.Replace('|', ' ')), false);
             }
         }

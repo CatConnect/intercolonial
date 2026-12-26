@@ -87,7 +87,7 @@ namespace Intercolonial
             }
 
             // Finalizer roda também quando o save lança um erro.
-            static void Finalizer(string filename, string __result, string __state)
+            static void Finalizer(bool isAutoSave, string filename, string __result, string __state)
             {
                 bool ok = KCrashReporter.MOST_RECENT_SAVEFILE == filename && __result == filename && Swap(ref filename);
                 if (!ok) KCrashReporter.MOST_RECENT_SAVEFILE = __state;
@@ -95,7 +95,7 @@ namespace Intercolonial
                 if (hub == null || Mod.Room == null) return;
                 var points = hub.Saves.End(ok);
                 Write(filename, points); // sem pontos, o arquivo sai da lista: pode ter ficado pela metade
-                if (ok) hub.SinceSave = 0;
+                if (ok) { hub.SinceSave = 0; hub.Saved(isAutoSave); }
             }
         }
 

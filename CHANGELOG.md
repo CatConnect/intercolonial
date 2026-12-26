@@ -3,6 +3,45 @@
 Para Oxygen Not Included U59 (744825) e U60 (766861), jogo base (sem Spaced Out!).
 Todos na sala precisam da mesma versão do mod e do jogo.
 
+## 1.5.0
+
+Reúne tudo o que foi feito depois da 0.9.0. As versões 0.10 a 1.4 não chegaram a sair.
+Todos na sala precisam estar na 1.5.0. As colônias salvas na 0.5.1 e na 0.9.0 continuam valendo.
+
+**Conversa de rádio**
+- **Fofoca**: os duplicantes contam na outra colônia o que aconteceu na sua.
+- **Apostas** entre colônias, com mercadoria na mesa.
+- **Fiado**: leve agora e pague depois, com prazo. Quem não paga sai no jornal.
+- **Batizar**: o amigo escolhe o nome de um duplicante ou de um gêiser seu.
+- **Livro do grupo**: a história das colônias, do primeiro contato até hoje.
+
+**Viajantes**
+- **Cabine de Viagem** (pesquisa Viagens): um duplicante se muda de vez para a outra colônia, com habilidades, manias, germes e o que tem na barriga.
+- Um save antigo não faz ninguém sumir nem existir duas vezes: "Acertar contas" refaz a viagem.
+
+**Laços**
+- Amizade pelo rádio, aula à distância, luto por quem morreu longe e saudade do prato de casa.
+- Duplicante muito estressado pode fugir dentro da sua encomenda. Um bichinho também pode ir de carona num presente.
+
+**Segunda chance**
+- Com a colônia em perigo, mande alguém para um lugar seguro.
+- Perdeu a colônia? Funde outra na mesma partida, com um dote dos amigos.
+
+**Vizinhos**
+- As outras colônias aparecem no **Mapa Estelar**.
+- **Aliado, neutro ou rival.** A mudança vale um ciclo depois. Aliado tem frete mais rápido. Rival tem frete lento, contrato parado e pode fechar o comércio.
+- **Mercador de passagem**: um lote, lances escondidos, e o maior leva.
+- **Cada um escolhe**: na sala, cada jogador pode começar num tipo de asteroide.
+
+**Corrida espacial**
+- O mesmo céu para todos nas partidas novas. Quem volta primeiro de um planeta deixa a bandeira e viaja até lá 20% mais rápido.
+- **Pedágio**: o dono da bandeira cobra em mercadoria de quem pousar depois. Aliado passa de graça.
+
+**Pirataria**
+- Um rival pode tentar pegar parte de uma carga em viagem, ou do porão de um foguete voltando. Nada se cria nem se perde: o que sai de um lado chega no outro.
+- **Escolta**: por um pouco de carvão, a carga quase nunca é roubada.
+- O jornal conta o assalto e, às vezes, quem foi.
+
 ## 0.9.0
 
 Reúne tudo o que foi feito depois da 0.5.1. As versões 0.5.2 a 0.8 não chegaram a sair.

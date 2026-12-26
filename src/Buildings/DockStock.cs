@@ -22,23 +22,28 @@ namespace Intercolonial.Buildings
         static bool Spiced(PrimaryElement p) { var e = p.GetComponent<Edible>(); return e != null && e.Spices.Count > 0; } // o tempero não viaja
 
         /// <summary>0: sólido. 1: líquido. 2: gás.</summary>
-        public int Sort(string tag) { if (Arts.Is(tag)) return 3; var e = ElementLoader.GetElement(tag); return e == null || e.IsSolid ? 0 : e.IsLiquid ? 1 : 2; }
-        public int Docks => (PipeDock.All(1).Count > 0 ? 1 : 0) | (PipeDock.All(2).Count > 0 ? 2 : 0);
+        public int Sort(string tag) { if (Arts.Is(tag)) return 3; if (People.Is(tag)) return 4; var e = ElementLoader.GetElement(tag); return e == null || e.IsSolid ? 0 : e.IsLiquid ? 1 : 2; }
+        public int Docks => (PipeDock.All(1).Count > 0 ? 1 : 0) | (PipeDock.All(2).Count > 0 ? 2 : 0) | (Cabin.All.Count > 0 ? 4 : 0);
+        public bool Recall(string tag, ulong to) => Cabin.Recall(tag, to);
         static IEnumerable<PrimaryElement> Fluids() => PipeDock.All(1).Concat(PipeDock.All(2)).SelectMany(d => d.storage.items).Where(i => i != null).Select(i => i.GetComponent<PrimaryElement>()).Where(p => p != null && p.Mass > 0);
 
         static List<Good> Works => IntercolonialHub.Instance == null ? new List<Good>() : IntercolonialHub.Instance.Arts;
-        public float Count(string tag) => Sort(tag) == 3 ? Works.Count(g => g.Tag == tag) : Sort(tag) != 0 ? Fluids().Where(p => p.PrefabID().Name == tag).Sum(p => p.Mass) : Whole(tag, Items().Where(p => p.PrefabID().Name == tag).Sum(p => p.Units));
+        /// <summary>Quem está pedindo para ir embora agora, sem passar pela cabine. Depois, a própria proposta diz.</summary>
+        public static ulong Leaving;
+        static bool Going(string tag) => (People.Uid(tag) == Leaving || IntercolonialHub.Instance.Trading.Deals.Any(d => d.Mine && d.Way != 0 && d.State == DealState.Open && d.Give.Any(g => g.Tag == tag))) && Folk.Find(People.Uid(tag)) != null;
+        public float Count(string tag) => People.Is(tag) ? Cabin.Of(tag) != null || Going(tag) ? 1 : 0 : Sort(tag) == 3 ? Works.Count(g => g.Tag == tag) : Sort(tag) != 0 ? Fluids().Where(p => p.PrefabID().Name == tag).Sum(p => p.Mass) : Whole(tag, Items().Where(p => p.PrefabID().Name == tag).Sum(p => p.Units));
 
         public List<Good> Shelf() => Items().Concat(Fluids()).GroupBy(p => p.PrefabID().Name).Where(g => Tradable(g.Key))
             .Select(g => new Good { Tag = g.Key, Amount = Whole(g.Key, g.Sum(p => p.Units)) }).Where(g => g.Amount > 0).Concat(Works.Select(g => new Good { Tag = g.Tag, Amount = 1, Germ = g.Germ })).ToList();
 
-        public static bool ByMass(string tag) => !Arts.Is(tag) && ElementLoader.GetElement(tag) != null;
+        public static bool ByMass(string tag) => !Arts.Is(tag) && !People.Is(tag) && ElementLoader.GetElement(tag) != null;
         static float Whole(string tag, float n) => ByMass(tag) ? n : Mathf.Floor(n + 0.001f);
 
         /// <summary>O outro PC pode mandar qualquer nome: só vale o que a doca aceitaria.</summary>
         public bool Tradable(string tag)
         {
             if (Arts.Is(tag)) return Arts.Stage(tag) != null;
+            if (People.Is(tag)) return People.Uid(tag) != 0;
             if (known.TryGetValue(tag, out bool ok)) return ok;
             var go = tag == "" ? null : Assets.TryGetPrefab(tag);
             var id = go == null ? null : go.GetComponent<KPrefabID>();
@@ -55,10 +60,12 @@ namespace Intercolonial.Buildings
         public List<Good> Take(List<Good> wanted)
         {
             if (wanted.Any(w => Count(w.Tag) < w.Amount - 0.001f)) return null;
+            if (wanted.Any(w => People.Is(w.Tag)) && Folk.Live.Count(m => !wanted.Any(w => w.Tag == People.Tag(Folk.Of(m).Uid))) == 0) return null; // alguém precisa ficar
             var taken = new List<Good>();
             foreach (var w in wanted)
             {
                 float left = w.Amount;
+                if (People.Is(w.Tag)) { var seat = Cabin.Of(w.Tag); taken.Add(seat != null ? seat.Depart() : Person.Slip(Folk.Find(People.Uid(w.Tag)))); continue; }
                 if (Sort(w.Tag) == 3) { var work = Works.Find(g => g.Tag == w.Tag); if (work == null) { Return(taken); return null; } Works.Remove(work); taken.Add(work); continue; }
                 if (Sort(w.Tag) != 0) { Pump(w, taken); continue; }
                 foreach (var pe in Items().Where(p => p.PrefabID().Name == w.Tag).ToList())
@@ -102,6 +109,7 @@ namespace Intercolonial.Buildings
             foreach (var g in goods)
             {
                 if (Sort(g.Tag) == 3) { Works.Add(g); continue; }
+                if (People.Is(g.Tag)) { Land(g, left); continue; }
                 if (Sort(g.Tag) is int kind && kind != 0)
                 {
                     // Volta ao tanque de onde saiu mesmo que ele já tenha enchido de novo.
@@ -151,12 +159,19 @@ namespace Intercolonial.Buildings
             return kind == 3 ? IntercolonialHub.Instance?.gameObject : kind == 0 ? Landing : Dock.Receiving(PipeDock.All(kind)).FirstOrDefault()?.gameObject;
         }
 
+        /// <summary>Se algo der errado na porta, a pessoa espera e tenta de novo: ninguém se perde.</summary>
+        static void Land(Good g, List<Good> rest)
+        {
+            try { if (Cabin.Land(g) == null) rest.Add(g); } catch (System.Exception e) { Mod.Log("Chegada adiada: " + e); rest.Add(g); }
+        }
+
         /// <summary>Líquidos e gases entram no tanque de saída das docas certas, até onde couber. Devolve o que ficou esperando.</summary>
         public List<Good> Put(List<Good> goods)
         {
             var rest = new List<Good>(); var solid = goods.Where(g => Sort(g.Tag) == 0).ToList();
             foreach (var g in goods.Where(g => Sort(g.Tag) != 0))
             {
+                if (People.Is(g.Tag)) { Land(g, rest); continue; }
                 if (Sort(g.Tag) == 3) { g.Amount = 1; Arts.Learn(g); Works.Add(g); continue; } // vai para a Central
                 float left = g.Amount; bool drip = waiting.Contains(g); // o resto de uma carga entrando aos poucos não é outra chegada
                 foreach (var d in Dock.Receiving(PipeDock.All(Sort(g.Tag))))
@@ -218,9 +233,9 @@ namespace Intercolonial.Buildings
             GameComps.Fallers.Add(go, new Vector2(1.2f + n % 4 * 0.5f, 2.5f));
         }
 
-        public static string Name(string tag) => Arts.Is(tag) ? Arts.Name(tag) : STRINGS.UI.StripLinkFormatting(Assets.GetPrefab(tag).GetProperName());
-        public static string Quantity(string tag, float n) => Arts.Is(tag) ? L.T("1 obra") : ByMass(tag) ? GameUtil.GetFormattedMass(n) : L.T("{0} un.", n.ToString("0.#"));
-        public static string Show(Good g) => Arts.Is(g.Tag) ? Name(g.Tag) : L.T("{0} de {1}", Quantity(g.Tag, g.Amount), Name(g.Tag));
+        public static string Name(string tag) => People.Is(tag) ? Person.NameOf(tag) : Arts.Is(tag) ? Arts.Name(tag) : STRINGS.UI.StripLinkFormatting(Assets.GetPrefab(tag).GetProperName());
+        public static string Quantity(string tag, float n) => People.Is(tag) ? "" : Arts.Is(tag) ? L.T("1 obra") : ByMass(tag) ? GameUtil.GetFormattedMass(n) : L.T("{0} un.", n.ToString("0.#"));
+        public static string Show(Good g) => Arts.Is(g.Tag) || People.Is(g.Tag) ? Name(g.Tag) : L.T("{0} de {1}", Quantity(g.Tag, g.Amount), Name(g.Tag));
         public static string Show(List<Good> l) => l.Count == 0 ? L.T("nada") : string.Join(", ", l.GroupBy(g => g.Tag).Select(x => Show(new Good { Tag = x.Key, Amount = x.Sum(g => g.Amount) })));
     }
 }

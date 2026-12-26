@@ -7,7 +7,8 @@ if tasklist | grep -qi oxygennot; then echo quit > "$D/in.txt"; for i in $(seq 1
 tasklist | grep -qi oxygennot && { echo "o jogo ainda está aberto"; exit 1; }
 cp out/dev/Intercolonial.dll out/dev/mod.yaml out/dev/mod_info.yaml "$USERPROFILE/Documents/Klei/OxygenNotIncluded/mods/Local/Intercolonial/"
 L="$USERPROFILE/AppData/LocalLow/Klei/Oxygen Not Included/Player.log"
-touch "$D/inicio"
+python tools/enable.py
+rm -f "$D/in.txt"; touch "$D/inicio"
 "/c/Program Files (x86)/Steam/steam.exe" -applaunch 457140 "$@" >/dev/null 2>&1 &
 sleep 6; for i in $(seq 1 50); do [ "$L" -nt "$D/inicio" ] && grep -q "Rede pronta\|desatualizado" "$L" && break; sleep 1; done
 grep -nE "\[Intercolonial\]|Exception|MAIN MENU" "$L" | cut -c1-300 | head -20

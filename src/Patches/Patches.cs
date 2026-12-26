@@ -20,7 +20,9 @@ namespace Intercolonial.Patches
                 L.T("O cano de entrada enche o tanque do que pode ser trocado. O que chega de outras colônias sai pelo cano de saída. Só quem tem uma destas recebe líquidos."));
             Add(GasDockConfig.ID, L.T("Doca de Gases"), L.T("Garantimos a entrega. O cheiro é por conta do remetente."),
                 L.T("O cano de entrada enche o tanque do que pode ser trocado. O que chega de outras colônias sai pelo cano de saída. Só quem tem uma destas recebe gases."));
-            Dock.Texts();
+            Add(CabinConfig.ID, L.T("Cabine de Viagem"), L.T("Parente do Portal de Impressão. Só que aqui a gente sabe de onde as pessoas vêm."),
+                L.T("Um duplicante entra aqui para se mudar para outra colônia, para sempre, se ela aceitar. Quem vem de fora sai por ela. As duas colônias precisam de uma."));
+            Dock.Texts(); ModUtil.AddBuildingToPlanScreen("Base", CabinConfig.ID, "storage", GasDockConfig.ID);
             ModUtil.AddBuildingToPlanScreen("Base", CargoDockConfig.ID, "storage", StorageLockerSmartConfig.ID);
             ModUtil.AddBuildingToPlanScreen("Base", LiquidDockConfig.ID, "storage", CargoDockConfig.ID);
             ModUtil.AddBuildingToPlanScreen("Base", GasDockConfig.ID, "storage", LiquidDockConfig.ID);
@@ -87,6 +89,8 @@ namespace Intercolonial.Patches
             var tab = DetailsScreen.SidescreenTabTypes.Config;
             var s = HubSideScreen.Create(__instance.GetTabOfType(tab).bodyInstance);
             ___sideScreens.Add(new DetailsScreen.SideScreenRef { name = "IntercolonialHub", screenPrefab = s, screenInstance = s, tab = tab });
+            var c = CabinSideScreen.Create(__instance.GetTabOfType(tab).bodyInstance);
+            ___sideScreens.Add(new DetailsScreen.SideScreenRef { name = "IntercolonialCabin", screenPrefab = c, screenInstance = c, tab = tab });
         }
     }
 
